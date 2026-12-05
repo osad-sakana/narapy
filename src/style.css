@@ -313,7 +313,7 @@
 .narapy-chip {
   --chip: var(--color-code-func);
   font-weight: 700;
-  color: color-mix(in srgb, var(--chip) 65%, var(--color-ink)) !important;
+  color: color-mix(in srgb, var(--chip) 40%, var(--color-ink)) !important;
   border-radius: 4px;
   /* 下地は、行の高さより少し低く描く（上下の行のチップや、隣のチップとくっつかないように）。
      透けない色にして、選択範囲の色に混ざらないようにする（選択した行でも、色が変わらない） */
@@ -333,7 +333,7 @@
   white-space: nowrap;
   letter-spacing: 0;
   pointer-events: none;
-  color: color-mix(in srgb, var(--chip) 65%, var(--color-ink));
+  color: color-mix(in srgb, var(--chip) 40%, var(--color-ink));
 }
 /* 関数・メソッドは実線、書き換えられる値は点線（エラーの波線とまぎれない形にする） */
 .narapy-name {
@@ -344,19 +344,20 @@
 }
 .narapy-name-function { text-decoration-style: solid; text-decoration-color: var(--color-code-string); }
 .narapy-name-mutable { text-decoration-style: dotted; text-decoration-color: var(--color-code-func); }
-/* 種類ごとの色。src/syntaxChips/chipColors.ts の CHIP_RECIPES と同じ値（chipColors.test.ts がずれを検出する）。
+/* 種類ごとの色。インデント構造パネルの色（indentViz/style.ts の TYPE_COLORS）と同じ。
+   src/syntaxChips/chipColors.ts の CHIP_RECIPES と同じ値（chipColors.test.ts がずれを検出する）。
    ここで var() を参照することで、Tailwind がこれらのトークンを出力する（実行時に注入した CSS だけでは、
    使われていないトークンが出力されず色が未定義になる） */
-.narapy-chip-var { --chip: var(--color-code-func); }
-.narapy-chip-function { --chip: var(--color-code-string); }
-.narapy-chip-class { --chip: color-mix(in srgb, var(--color-code-func) 50%, var(--color-code-keyword)); }
-.narapy-chip-branch { --chip: var(--color-code-number); }
-.narapy-chip-loop { --chip: var(--color-code-keyword); }
-.narapy-chip-logic { --chip: color-mix(in srgb, var(--color-danger) 55%, var(--color-code-keyword)); }
-.narapy-chip-compare { --chip: color-mix(in srgb, var(--color-code-number) 55%, var(--color-code-string)); }
-.narapy-chip-assign { --chip: var(--color-code-builtin); }
+.narapy-chip-var { --chip: #9966ff; }
+.narapy-chip-function { --chip: #5cb1d6; }
+.narapy-chip-class { --chip: #cf63cf; }
+.narapy-chip-branch { --chip: #ffb84d; }
+.narapy-chip-loop { --chip: #ffab19; }
+.narapy-chip-logic { --chip: #9966ff; }
+.narapy-chip-compare { --chip: #9966ff; }
+.narapy-chip-assign { --chip: #ff8c1a; }
 .narapy-chip-bracket { --chip: color-mix(in srgb, var(--color-muted) 70%, var(--color-ink)); }
-.narapy-chip-error { --chip: var(--color-danger); }
-.narapy-chip-module { --chip: color-mix(in srgb, var(--color-code-keyword) 40%, var(--color-code-builtin)); }
-.narapy-chip-flow { --chip: color-mix(in srgb, var(--color-code-number) 40%, var(--color-danger)); }
-.narapy-chip-arith { --chip: color-mix(in srgb, var(--color-ink) 40%, var(--color-accent)); }
+.narapy-chip-error { --chip: #ff6680; }
+.narapy-chip-module { --chip: #59c059; }
+.narapy-chip-flow { --chip: #59c059; }
+.narapy-chip-arith { --chip: color-mix(in srgb, #9966ff 50%, #5cb1d6); }

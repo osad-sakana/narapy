@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { PALETTES, type Palette } from '../theme/palette'
-import { CHIP_RECIPES, FILL_CHIP_SHARE, TEXT_CHIP_SHARE, chipCssColor, chipKindStyles, type ChipRecipe } from './chipColors'
+import { CHIP_RECIPES, FILL_CHIP_SHARE, TEXT_CHIP_SHARE, chipCssColor, chipKindStyles, type ChipRecipe, type ColorSource } from './chipColors'
 import type { ChipKind } from './labels'
 
 type Rgb = readonly [number, number, number]
@@ -29,9 +29,13 @@ function contrast(a: Rgb, b: Rgb): number {
   return (hi + 0.05) / (lo + 0.05)
 }
 
+function source(token: ColorSource, palette: Palette): Rgb {
+  return parse(token.startsWith('#') ? token : palette[token as keyof Palette])
+}
+
 function resolve(recipe: ChipRecipe, palette: Palette): Rgb {
-  const first = parse(palette[recipe[0]])
-  return recipe.length === 1 ? first : mix(first, recipe[1], parse(palette[recipe[2]]))
+  const first = source(recipe[0], palette)
+  return recipe.length === 1 ? first : mix(first, recipe[1], source(recipe[2], palette))
 }
 
 const KINDS = Object.keys(CHIP_RECIPES) as ChipKind[]

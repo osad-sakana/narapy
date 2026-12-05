@@ -7,7 +7,10 @@ import { showFigureModal } from './figureModal'
 import { showTurtleModal } from './turtleModal'
 import type { InputPromptHandle } from './inputPrompt'
 import { handleInputRequest, type InputRequestDeps } from './inputRequest'
-import { RUN_STYLE, STOP_STYLE } from './buttonStyles'
+import { RUN_MODE_BTN_STYLE, RUN_STYLE, STOP_MODE_BTN_STYLE, STOP_STYLE } from './buttonStyles'
+import { RUN_MODES, loadRunMode, saveRunMode } from './runMode'
+import type { RunMode } from './runMode'
+import { initRunModeMenu } from './runModeMenu'
 import { setRunStatus, type RunStatus } from './runStatus'
 import { routeRun } from '../pygame/detect'
 import { showPygameModal } from '../pygame/pygameModal'
@@ -30,6 +33,8 @@ export interface RunnerHandle {
   // ステップ実行トレースを開始する（src/stepper/controller.ts から呼ばれる）。
   // 実行中は何もしない（通常実行中にステップ実行を割り込ませない）。
   runTraceMode: () => void
+  // 実行ボタンを押したのと同じ動作（実行中なら停止）。キーボードショートカット用
+  triggerRun: () => void
   // 演習の採点を開始する（src/exercise/controller.ts から呼ばれる、issue #65）。
   // 通常実行と同じタイムアウト・停止ボタンの仕組みをそのまま利用する。
   // code はエディタの表示中ファイルではなく、演習が採点対象と定めたファイルの内容を
@@ -57,10 +62,13 @@ export function initRunner(
   getRunWarnings: () => readonly string[] = () => [],
   // 実行・ステップ実行の前に呼ぶ。文法エラーなど直すまで実行できない問題があれば、その件数ぶん返す
   findBlockingProblems: () => Promise<readonly unknown[]> = () => Promise.resolve([]),
+  // 実行・ステップ実行の最初に呼ぶ（自動整形など）。終わってからエラー検査と実行に進む
+  beforeRun: () => Promise<void> = () => Promise.resolve(),
 ): RunnerHandle {
   const runBtn     = document.getElementById('runBtn')     as HTMLButtonElement
   const copyLogBtn = document.getElementById('copyLogBtn') as HTMLButtonElement
-  const stepRunBtn = document.getElementById('stepRunBtn') as HTMLButtonElement | null
+  const runModeBtn = document.getElementById('runModeBtn') as HTMLButtonElement
+  const runModeMenuEl = document.getElementById('runModeMenu') as HTMLElement
   const gradeBtn   = document.getElementById('gradeBtn')   as HTMLButtonElement | null
 
   let worker  = createWorker()
@@ -101,31 +109,46 @@ export function initRunner(
     if (state) {
       runGeneration++
       runBtn.className = STOP_STYLE
+      runModeBtn.className = STOP_MODE_BTN_STYLE
       setIconLabel(runBtn, 'stop', '停止')
       armExecutionTimeout()
     } else {
       runBtn.className = RUN_STYLE
-      setIconLabel(runBtn, 'play', '実行')
+      runModeBtn.className = RUN_MODE_BTN_STYLE
+      renderRunLabel()
       clearExecutionTimeout()
     }
-    // 実行中はステップ実行・採点の開始を割り込ませない（通常実行中に重ねて走らせると
+    // 実行中は採点の開始を割り込ませない（通常実行中に重ねて走らせると
     // Worker への postMessage が競合するため）
     if (gradeBtn) gradeBtn.disabled = state
     refreshRunButtons()
     setRunStatus(state ? 'running' : outcome)
   }
 
-  // 実行・ステップ実行ボタンの有効/無効は、実行中・Pygame 表示中・エラーで止めている状態から決める
+  // 実行ボタンは「実行」「ステップ実行」の 2 種類を ▾ で切り替える。選んだ種類は次回も使う
+  let runMode: RunMode = loadRunMode()
+  const runModeMenu = initRunModeMenu({ toggleBtn: runModeBtn, menu: runModeMenuEl }, mode => {
+    runMode = mode
+    saveRunMode(mode)
+    runModeMenu.setMode(mode)
+    if (!running) renderRunLabel()
+    refreshRunButtons()
+  })
+  runModeMenu.setMode(runMode)
+
+  function renderRunLabel(): void {
+    setIconLabel(runBtn, RUN_MODES[runMode].icon, RUN_MODES[runMode].label)
+  }
+
+  // 実行ボタンの有効/無効は、実行中・Pygame 表示中・エラーで止めている状態から決める
   let blockedReason: string | null = null
-  const stepRunTitle = stepRunBtn?.title ?? ''
   function refreshRunButtons(): void {
     const blocked = !running && blockedReason !== null
     runBtn.disabled = pygameOpen || blocked
-    runBtn.title = blocked ? (blockedReason ?? '') : ''
-    if (stepRunBtn) {
-      stepRunBtn.disabled = running || blocked
-      stepRunBtn.title = blocked ? (blockedReason ?? '') : stepRunTitle
-    }
+    runBtn.title = running ? '' : blocked ? (blockedReason ?? '') : RUN_MODES[runMode].title
+    // 実行中・Pygame 表示中に種類を変えても次の実行まで効かないので、切り替えられないようにする
+    runModeBtn.disabled = running || pygameOpen
+    if (running || pygameOpen) runModeMenu.close()
   }
 
   // Worker を終了して再生成する（メモリ枯渇・タイムアウト・フォールバック用）
@@ -356,7 +379,9 @@ export function initRunner(
   function startChecked(mode: 'normal' | 'trace'): void {
     if (running || pygameOpen || pygameConfirming || checking) return
     checking = true
-    findBlockingProblems()
+    beforeRun()
+      .catch(() => undefined)
+      .then(() => findBlockingProblems())
       .catch(() => [])
       .then(problems => {
         if (problems.length === 0) {
@@ -369,13 +394,17 @@ export function initRunner(
       .finally(() => { checking = false })
   }
 
-  runBtn.addEventListener('click', () => {
+  // ボタンとショートカット共通。ボタンが無効のまま（入力直後で診断の反映待ち）でも、ショートカットは
+  // 検査し直した結果で実行できるようにするため、ボタンの click を経由せずここを呼ぶ
+  function triggerRun(): void {
     if (running) {
       stopExecution()
       return
     }
-    startChecked('normal')
-  })
+    startChecked(runMode)
+  }
+
+  runBtn.addEventListener('click', triggerRun)
 
   copyLogBtn.addEventListener('click', async () => {
     const text = getLogText()
@@ -390,8 +419,13 @@ export function initRunner(
     }, 1500)
   })
 
+  // 保存されていた種類をボタンの表示に反映する
+  renderRunLabel()
+  refreshRunButtons()
+
   return {
     runTraceMode: () => startChecked('trace'),
+    triggerRun,
     runGradeMode: (code, testCode, entryPath) => startRun('grade', code, testCode, entryPath),
     setRunBlocked: (reason) => {
       blockedReason = reason

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import indexHtml from '../../index.html?raw'
 import { BTN_ACTIVE, HEADER_BTN_STYLES } from './index'
-import { RUN_STYLE, STOP_STYLE } from '../runner/buttonStyles'
-import { STEP_RUN_STYLE } from '../stepper/buttonStyles'
+import { RUN_MODE_BTN_STYLE, RUN_STYLE, STOP_MODE_BTN_STYLE, STOP_STYLE } from '../runner/buttonStyles'
 
 // ヘッダー幅が狭くなった際にラベルが潰れたり縦積みに折り返したりしないための回帰ガード。
 // issue #51: shrink-0/whitespace-nowrapが欠けるとボタンが折り返してヘッダー高さが伸び、
@@ -12,8 +11,8 @@ describe('ヘッダーの潰れ・折り返し防止クラス', () => {
   // BTN_INACTIVE（パネルOFF時 = ユーザーが最も踏む状態）は index.html との
   // 完全一致テストでは間接的にすら守られない（初期状態は常にACTIVE側のため）
   // ので、ここで直接検査する。
-  it('パネルトグルの全スタイルと RUN_STYLE / STOP_STYLE / STEP_RUN_STYLE が whitespace-nowrap と shrink-0 を含む', () => {
-    for (const className of [...HEADER_BTN_STYLES, RUN_STYLE, STOP_STYLE, STEP_RUN_STYLE]) {
+  it('パネルトグルの全スタイルと 実行ボタンの全スタイルが whitespace-nowrap と shrink-0 を含む', () => {
+    for (const className of [...HEADER_BTN_STYLES, RUN_STYLE, STOP_STYLE, RUN_MODE_BTN_STYLE, STOP_MODE_BTN_STYLE]) {
       expect(className).toContain('whitespace-nowrap')
       expect(className).toContain('shrink-0')
     }
@@ -40,6 +39,10 @@ describe('index.html とヘッダークラス定数の整合性', () => {
     expect(extractClass('runBtn')).toBe(RUN_STYLE)
   })
 
+  it('#runModeBtn の class が RUN_MODE_BTN_STYLE と完全一致する', () => {
+    expect(extractClass('runModeBtn')).toBe(RUN_MODE_BTN_STYLE)
+  })
+
   it('パネルトグル2個の class が BTN_ACTIVE と完全一致する（初期状態は全パネル表示）', () => {
     expect(extractClass('panelTogglePython')).toBe(BTN_ACTIVE)
     expect(extractClass('panelToggleLog')).toBe(BTN_ACTIVE)
@@ -50,9 +53,6 @@ describe('index.html とヘッダークラス定数の整合性', () => {
     expect(extractClass('editorHeader')).not.toContain('opacity-50')
   })
 
-  it('#stepRunBtn の class が STEP_RUN_STYLE と完全一致する', () => {
-    expect(extractClass('stepRunBtn')).toBe(STEP_RUN_STYLE)
-  })
 })
 
 // Blockly廃止（issue #52）の回帰ガード: 関連id が index.html に復活していないことを検査する。

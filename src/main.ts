@@ -32,6 +32,7 @@ import { markProjectFromSharedLink, setCurrentProjectIdProvider } from './pygame
 import { createFileSwitcher } from './editor/fileSwitcher'
 import { initTheme } from './theme/index'
 import { initFormatController } from './format/controller'
+import { loadAutoFormatOn, saveAutoFormatOn } from './format/autoFormatPreference'
 import { initMissingCallLint } from './lint/controller'
 import { initDiagnose } from './lint/diagnoseController'
 import { initProblemPanel } from './problems/index'
@@ -143,10 +144,10 @@ editor.onDidChangeModelContent(() => {
 // --- キーボードショートカット ---
 editor.addCommand(
   KeyMod.CtrlCmd | KeyCode.Enter,
-  () => document.getElementById('runBtn')?.click(),
+  () => runner.triggerRun(),
 )
 
-initFormatController({
+const formatController = initFormatController({
   editor,
   button: document.getElementById('formatBtn') as HTMLButtonElement,
   getEditorPath: () => fileSwitcher.getEditorPath(),
@@ -247,6 +248,11 @@ const syntaxHighlight = initSyntaxHighlight({
   isSuppressed: () => instructorController.isOn(),
 })
 
+// 実行時に自動で整形するか（既定はオフ。設定はブラウザに保存する）
+const autoFormatToggle = document.getElementById('autoFormatToggle') as HTMLInputElement
+autoFormatToggle.checked = loadAutoFormatOn()
+autoFormatToggle.addEventListener('change', () => saveAutoFormatOn(autoFormatToggle.checked))
+
 // () の付け忘れ警告。講師モード中は出さない
 const missingCallLint = initMissingCallLint({
   editor,
@@ -283,6 +289,9 @@ const runner = initRunner(
   layout.ensureLogPanelVisible,
   () => missingCallLint.getRunWarnings(),
   () => diagnose.getBlockingProblems(),
+  async () => {
+    if (autoFormatToggle.checked) await formatController.formatQuietly()
+  },
 )
 setRunBlocked = runner.setRunBlocked
 
@@ -298,9 +307,6 @@ gradeBtn.addEventListener('click', () => {
   const code = entryFile?.content.kind === 'text' ? entryFile.content.data : ''
   runner.runGradeMode(code, testCode, entryPath)
 })
-
-const stepRunBtn = document.getElementById('stepRunBtn') as HTMLButtonElement
-stepRunBtn.addEventListener('click', () => runner.runTraceMode())
 
 const outputLog = document.getElementById('outputLog') as HTMLElement
 const fontControls = initFontSizeControls(

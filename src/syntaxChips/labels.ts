@@ -16,6 +16,8 @@ export interface Chip {
   readonly label: string
   /** 空の () [] {} のように、隣のチップと 1 つの帯に見せるときの、左側（start）か右側（end） */
   readonly join?: 'start' | 'end'
+  /** 構文ではない注記（関数の呼び出し）。下地のチップは付けず、ラベルと下線だけ出す */
+  readonly note?: true
 }
 
 export interface Mark {

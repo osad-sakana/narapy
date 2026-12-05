@@ -281,6 +281,10 @@ describe('関数の呼び出し', () => {
   it('入れ子の呼び出しは外が実行、内が戻り値', () => {
     expect(calls('print(len(a))')).toEqual(['print=関数を実行', 'len=戻り値を得る(int)'])
   })
+  it('構文ではないので note の印を付ける（チップにしない）', () => {
+    expect(scanChips('f()').filter(isCall).every((c) => c.note === true)).toBe(true)
+    expect(scanChips('if x:\n    pass').some((c) => c.note !== undefined)).toBe(false)
+  })
   it('def・メソッド・クラスは対象外', () => {
     expect(calls('def f():\n    pass')).toEqual([])
     expect(calls('s.upper()')).toEqual([])

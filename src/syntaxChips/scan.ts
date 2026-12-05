@@ -15,6 +15,7 @@ interface Span {
   readonly end: number
   readonly mark: Mark
   readonly join?: 'start' | 'end'
+  readonly note?: true
 }
 
 type Family = 'if' | 'for' | 'while' | 'try' | 'match' | 'other'
@@ -245,7 +246,7 @@ function lineSpans(ctx: LineContext): Span[] {
       if (found !== null) spans.push(found)
       else {
         const call = callMark(ctx.tokens, index, ctx.declared)
-        if (call !== null) spans.push(span(token, call))
+        if (call !== null) spans.push({ ...span(token, call), note: true })
       }
     } else if (token.type === 'op') {
       const empty = emptyBracketSpans(ctx.tokens, index)
@@ -313,6 +314,7 @@ function toChip(starts: readonly number[], found: Span): Chip | null {
     kind: found.mark.kind,
     label: found.mark.label,
     ...(found.join === undefined ? {} : { join: found.join }),
+    ...(found.note === undefined ? {} : { note: true as const }),
   }
 }
 

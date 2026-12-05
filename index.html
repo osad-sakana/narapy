@@ -216,7 +216,7 @@
                 <span class="text-[11px] font-bold text-muted uppercase tracking-[0.08em] shrink-0 whitespace-nowrap">Python エディタ</span>
                 <span id="editorFileName" class="text-[11px] text-muted font-mono truncate">main.py</span>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
+              <div class="flex items-center justify-end gap-2 flex-wrap min-w-0">
                 <!-- 講師モードON時のみ表示（src/instructor/ui.ts が hidden ⇄ flex を切替） -->
                 <button
                   id="instructorBaselineBtn"
@@ -240,6 +240,13 @@
                     class="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-accent/40 bg-accent/15 text-accent text-[11px] font-medium transition-colors cursor-pointer hover:bg-accent/25 shrink-0 whitespace-nowrap"
                   ><i class="fa-solid fa-check" aria-hidden="true"></i> 採点</button>
                 </div>
+                <label
+                  class="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer shrink-0 whitespace-nowrap"
+                  title="予約語や記号に色と日本語の呼び名を付け、変数と関数に下線を引く"
+                >
+                  <input id="syntaxHighlightToggle" type="checkbox" class="accent-accent cursor-pointer" />
+                  構文をハイライト
+                </label>
                 <button
                   id="formatBtn"
                   type="button"

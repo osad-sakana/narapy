@@ -1,0 +1,98 @@
+import * as monaco from 'monaco-editor'
+import type { EditorInstance } from '../editor/index'
+import { initNameUnderlines } from '../names/controller'
+import { avoidLabelOverlap } from './labelOverlap'
+import { highlightLayout } from './layout'
+import { loadHighlightOn, saveHighlightOn } from './preferences'
+import { CHIP_LABELS, syntaxChips } from './scan'
+
+// 入力のたびに読み直さないよう、入力が止まってから付ける（読むのは Python のソース全体）
+const DEBOUNCE_MS = 120
+// 巨大なファイルでは付けない（補完・lint と同じ上限）
+const MAX_CHARS = 200_000
+
+export interface SyntaxHighlightDeps {
+  readonly editor: EditorInstance
+  readonly checkbox: HTMLInputElement
+  /** 表示中のファイルのパス。.py のときだけハイライトする */
+  readonly getEditorPath: () => string
+}
+
+/** ラベルごとに、チップの上へ日本語を出す CSS（疑似要素）を作る */
+function injectLabelStyles(): ReadonlyMap<string, number> {
+  const style = document.createElement('style')
+  const labels = CHIP_LABELS.map((label, i) => `.narapy-lb-${i}::before { content: "${label}"; }`)
+  style.textContent = labels.join('\n')
+  document.head.append(style)
+  return new Map(CHIP_LABELS.map((label, i) => [label, i] as const))
+}
+
+/**
+ * 構文のハイライト。予約語・記号・かっこにチップ（色の下地）と日本語のラベルを付け、
+ * 名前には下線を引く。チェックボックスで切り替え、状態は覚える（既定はオン）。
+ */
+export function initSyntaxHighlight({ editor, checkbox, getEditorPath }: SyntaxHighlightDeps): { refresh: () => void } {
+  const labelIndex = injectLabelStyles()
+  const chipDecorations = editor.createDecorationsCollection()
+  let on = loadHighlightOn()
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  const isActive = (): boolean => on && getEditorPath().endsWith('.py')
+  const underlines = initNameUnderlines({ editor, isActive })
+
+  /** ラベルを置く余白のため、ハイライト中だけ行を高くする（フォントサイズにも追従） */
+  const applyLayout = (): void => {
+    const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
+    editor.updateOptions(highlightLayout(isActive(), fontSize))
+  }
+
+  const renderChips = (): void => {
+    const model = editor.getModel()
+    if (!model || !isActive() || model.getValueLength() > MAX_CHARS) {
+      chipDecorations.clear()
+      return
+    }
+    const source = model.getValue()
+    const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
+    chipDecorations.set(
+      avoidLabelOverlap(source, syntaxChips(source), fontSize).map(({ line, startColumn, endColumn, kind, label }) => {
+        const index = labelIndex.get(label)
+        const labelClass = index === undefined ? '' : ` narapy-lb narapy-lb-${index}`
+        return {
+          range: new monaco.Range(line, startColumn, line, endColumn),
+          options: { inlineClassName: `narapy-chip narapy-chip-${kind}${labelClass}` },
+        }
+      }),
+    )
+  }
+
+  const schedule = (delayMs: number): void => {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(renderChips, delayMs)
+  }
+
+  const refresh = (): void => {
+    applyLayout()
+    renderChips()
+    underlines.refresh()
+  }
+
+  checkbox.checked = on
+  checkbox.addEventListener('change', () => {
+    on = checkbox.checked
+    saveHighlightOn(on)
+    refresh()
+  })
+  editor.onDidChangeModelContent(() => schedule(DEBOUNCE_MS))
+  editor.onDidChangeModel(refresh)
+  editor.onDidChangeConfiguration((event) => {
+    if (!event.hasChanged(monaco.editor.EditorOption.fontSize)) return
+    applyLayout()
+    // ラベルが重なるかの見積もりはフォントサイズで変わるので、付け直す
+    renderChips()
+  })
+  applyLayout()
+  schedule(0)
+
+  return { refresh }
+}

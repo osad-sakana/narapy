@@ -33,6 +33,7 @@ import { createFileSwitcher } from './editor/fileSwitcher'
 import { initTheme } from './theme/index'
 import { initFormatController } from './format/controller'
 import { initMissingCallLint } from './lint/controller'
+import { initSyntaxHighlight } from './syntaxChips/controller'
 import { initHamburgerMenu } from './menu/ui'
 import { applyProjectSwitch, type ApplyProjectSwitchDeps } from './project/applyProjectSwitch'
 import { initProjectBar } from './project/ui'
@@ -235,6 +236,13 @@ editorFileName.textContent = getActiveFile()
 // 初期ファイルを開いた後に初期化する（以降の内容変更・ファイル切替は panel 側が購読する）
 initIndentVizPanel(editor, () => fileSwitcher.getEditorPath())
 
+
+// 構文のハイライト（チップ・日本語ラベル・名前の下線）。チェックボックスで切り替える
+initSyntaxHighlight({
+  editor,
+  checkbox: document.getElementById('syntaxHighlightToggle') as HTMLInputElement,
+  getEditorPath: () => fileSwitcher.getEditorPath(),
+})
 
 // () の付け忘れ警告。講師モード中は出さない
 const missingCallLint = initMissingCallLint({

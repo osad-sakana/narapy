@@ -307,3 +307,56 @@
   font-weight: 700;
   white-space: nowrap;
 }
+
+/* 構文のハイライト（src/syntaxChips/）。書き方が変わらない部分（予約語・記号・かっこ）のチップ。
+   種類ごとの --chip の色は chipColors.ts が作る（コントラストをテストで確かめるため）。 */
+.narapy-chip {
+  --chip: var(--color-code-func);
+  font-weight: 700;
+  color: color-mix(in srgb, var(--chip) 65%, var(--color-ink)) !important;
+  border-radius: 4px;
+  /* 下地は、行の高さより少し低く描く（上下の行のチップや、隣のチップとくっつかないように）。
+     透けない色にして、選択範囲の色に混ざらないようにする（選択した行でも、色が変わらない） */
+  --chip-fill: color-mix(in srgb, var(--chip) 34%, var(--color-editor));
+  --chip-ring: color-mix(in srgb, var(--chip) 75%, var(--color-editor));
+  background:
+    linear-gradient(var(--chip-fill), var(--chip-fill)) center / calc(100% - 2px) calc(100% - 6px) no-repeat,
+    linear-gradient(var(--chip-ring), var(--chip-ring)) center / 100% calc(100% - 4px) no-repeat;
+}
+/* チップの上に、日本語の呼び名を常に出す（行を高くした余白に置く） */
+.narapy-lb { position: relative; }
+.narapy-lb::before {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 1px);
+  font: 500 9px/1 var(--font-sans, sans-serif);
+  white-space: nowrap;
+  letter-spacing: 0;
+  pointer-events: none;
+  color: color-mix(in srgb, var(--chip) 65%, var(--color-ink));
+}
+/* 関数・メソッドは実線、書き換えられる値は点線（エラーの波線とまぎれない形にする） */
+.narapy-name {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  text-decoration-skip-ink: none;
+}
+.narapy-name-function { text-decoration-style: solid; text-decoration-color: var(--color-code-string); }
+.narapy-name-mutable { text-decoration-style: dotted; text-decoration-color: var(--color-code-func); }
+/* 種類ごとの色。src/syntaxChips/chipColors.ts の CHIP_RECIPES と同じ値（chipColors.test.ts がずれを検出する）。
+   ここで var() を参照することで、Tailwind がこれらのトークンを出力する（実行時に注入した CSS だけでは、
+   使われていないトークンが出力されず色が未定義になる） */
+.narapy-chip-var { --chip: var(--color-code-func); }
+.narapy-chip-function { --chip: var(--color-code-string); }
+.narapy-chip-class { --chip: color-mix(in srgb, var(--color-code-func) 50%, var(--color-code-keyword)); }
+.narapy-chip-branch { --chip: var(--color-code-number); }
+.narapy-chip-loop { --chip: var(--color-code-keyword); }
+.narapy-chip-logic { --chip: color-mix(in srgb, var(--color-danger) 55%, var(--color-code-keyword)); }
+.narapy-chip-compare { --chip: color-mix(in srgb, var(--color-code-number) 55%, var(--color-code-string)); }
+.narapy-chip-assign { --chip: var(--color-code-builtin); }
+.narapy-chip-bracket { --chip: color-mix(in srgb, var(--color-muted) 70%, var(--color-ink)); }
+.narapy-chip-error { --chip: var(--color-danger); }
+.narapy-chip-module { --chip: color-mix(in srgb, var(--color-code-keyword) 40%, var(--color-code-builtin)); }
+.narapy-chip-flow { --chip: color-mix(in srgb, var(--color-code-number) 40%, var(--color-danger)); }
+.narapy-chip-arith { --chip: color-mix(in srgb, var(--color-ink) 40%, var(--color-accent)); }

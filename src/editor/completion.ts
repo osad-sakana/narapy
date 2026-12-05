@@ -7,6 +7,8 @@ import { createFormatRequester } from '../format/requester'
 import type { FormatResult } from '../format/result'
 import { createLintRequester } from '../lint/requester'
 import type { LintResult } from '../lint/result'
+import { createNameMarksRequester } from '../names/requester'
+import type { NameMarksResult } from '../names/result'
 
 type WorkerOut =
   | CompletionWorkerOut
@@ -14,6 +16,8 @@ type WorkerOut =
   | { type: 'format_error'; id: number }
   | { type: 'linted'; id: number; result: unknown }
   | { type: 'lint_error'; id: number }
+  | { type: 'names_done'; id: number; result: unknown }
+  | { type: 'names_error'; id: number }
 
 type PendingEntry = {
   resolve: (items: monaco.languages.CompletionItem[]) => void
@@ -165,6 +169,15 @@ const lintRequester = createLintRequester({
   maxChars: CODE_MAX_CHARS,
 })
 
+// 名前の下線のための解決も別管理。lint と同じく ast.parse だけなので短い時間で返る
+const NAMES_TIMEOUT_MS = 5_000
+const nameMarksRequester = createNameMarksRequester({
+  nextId: () => ++nextId,
+  post: (message) => getOrCreateWorker().postMessage(message),
+  timeoutMs: NAMES_TIMEOUT_MS,
+  maxChars: CODE_MAX_CHARS,
+})
+
 // pending エントリをタイマーごとキャンセルして静的候補で解決する
 function evictEntry(id: number): void {
   const entry = pending.get(id)
@@ -180,6 +193,7 @@ function handleWorkerFailure(): void {
   for (const [id] of queries) settleQuery(id, null)
   formatRequester.failAll()
   lintRequester.failAll()
+  nameMarksRequester.failAll()
   worker?.terminate()
   worker = null
   workerReady = false
@@ -205,6 +219,7 @@ function getOrCreateWorker(): Worker {
     }
     if (formatRequester.handle(msg)) return
     if (lintRequester.handle(msg)) return
+    if (nameMarksRequester.handle(msg)) return
     const entry = pending.get(msg.id)
     if (!entry) return
     clearTimeout(entry.timer)
@@ -249,6 +264,10 @@ export function requestFormat(code: string): Promise<FormatResult> {
 
 export function requestLint(code: string): Promise<LintResult> {
   return lintRequester.request(code)
+}
+
+export function requestNameMarks(code: string): Promise<NameMarksResult> {
+  return nameMarksRequester.request(code)
 }
 
 // import が書かれたら、補完の要求を待たずにそのパッケージの読み込みを Worker に頼む

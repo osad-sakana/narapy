@@ -208,13 +208,20 @@
                 class="h-7 px-2.5 rounded text-xs text-muted hover:text-ink hover:bg-hover border border-line transition-colors shrink-0"
               ><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> 共有リンクを作る</button>
             </div>
-            <div id="editorHeader" class="flex items-center justify-between px-4 py-2.5 bg-panel border-b border-line shrink-0">
+            <div id="editorHeader" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-2.5 bg-panel border-b border-line shrink-0">
               <div class="flex items-center gap-2.5 min-w-0">
                 <svg class="w-3.5 h-3.5 text-muted shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                   <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
                 </svg>
                 <span class="text-[11px] font-bold text-muted uppercase tracking-[0.08em] shrink-0 whitespace-nowrap">Python エディタ</span>
                 <span id="editorFileName" class="text-[11px] text-muted font-mono truncate">main.py</span>
+                <label
+                  class="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer shrink-0 whitespace-nowrap"
+                  title="予約語や記号に色と日本語の呼び名を付け、再代入される変数（点線）と関数（実線）に下線を引く"
+                >
+                  <input id="syntaxHighlightToggle" type="checkbox" class="accent-accent cursor-pointer" />
+                  構文をハイライト
+                </label>
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <!-- 講師モードON時のみ表示（src/instructor/ui.ts が hidden ⇄ flex を切替） -->

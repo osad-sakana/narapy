@@ -29,6 +29,8 @@ narapy/
 │   ├── lib/                # Pyodide ローダーなど共通ユーティリティ
 │   ├── explorer/           # ファイルエクスプローラー・アップロード
 │   ├── format/             # 整形ボタン(autopep8)。Python側は補完Worker(completion.worker.ts)のPyodideで実行、結果はexecuteEditsの最小差分で反映
+│   ├── syntaxChips/        # 構文ハイライト（予約語・記号のチップ＋日本語ラベル。tokenize→scan は DOM/Monaco に触れない純粋関数、Monaco 接続は controller.ts。対象語の網羅は coverage.ts と coverage.test.ts、色は chipColors.ts と style.css の `.narapy-chip-*`（ずれると test が落ちる）。ラベルの重なりは labelOverlap.ts で見積もって省く）
+│   ├── names/              # 名前の下線（書き換えられる値＝点線／関数＝実線）。スコープ解決は nameMarks.py（補完Workerの Pyodide で ast を使う）、結果は requester/result/controller。構文エラー時は前の下線を残す
 │   ├── lint/               # () 付け忘れ警告（Python ast を補完Workerで実行→Monaco黄色波線＋実行ログ。講師モードではOFF。issue #93）
 │   ├── fileio/             # .narapy / .exercise プロジェクト入出力
 │   ├── exercise/           # 演習(.exercise)の読込検知・問題文表示・採点結果表示（詳細はdocs/exercise-format.md）

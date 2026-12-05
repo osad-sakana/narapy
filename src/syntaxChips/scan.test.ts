@@ -18,41 +18,41 @@ function all(source: string): string[] {
 
 describe('変数', () => {
   it('global / nonlocal / del', () => {
-    expect(labeled('global x')).toEqual(['global=グローバル変数'])
-    expect(labeled('nonlocal x')).toEqual(['nonlocal=外側の変数'])
-    expect(labeled('del x')).toEqual(['del=削除'])
+    expect(labeled('global x')).toEqual(['global=グローバル変数を使う'])
+    expect(labeled('nonlocal x')).toEqual(['nonlocal=外側の変数を使う'])
+    expect(labeled('del x')).toEqual(['del=変数を削除'])
   })
 })
 
 describe('関数・クラス', () => {
   it('def / return / lambda', () => {
-    expect(labeled('def f(a):\n    return a')).toEqual(['def=関数', 'return=呼び出し元に返す'])
-    expect(labeled('f = lambda x: x')).toEqual(['==代入', 'lambda=無名関数'])
+    expect(labeled('def f(a):\n    return a')).toEqual(['def=関数を作る', 'return=呼び出し元に返す'])
+    expect(labeled('f = lambda x: x')).toEqual(['==代入', 'lambda=名前なしの関数を作る'])
   })
   it('-> は返す型', () => {
-    expect(labeled('def f() -> int:\n    pass')).toEqual(['def=関数', '->=返す型', 'pass=何もしない'])
+    expect(labeled('def f() -> int:\n    pass')).toEqual(['def=関数を作る', '->=返す型', 'pass=何もしない'])
   })
   it('デコレータの @ は行頭だけ。式の中は行列積', () => {
-    expect(labeled('@cache\ndef f(): pass')).toEqual(['@=デコレータ', 'def=関数', 'pass=何もしない'])
+    expect(labeled('@cache\ndef f(): pass')).toEqual(['@=関数に機能を足す', 'def=関数を作る', 'pass=何もしない'])
     expect(labeled('c = a @ b')).toEqual(['==代入', '@=行列積'])
   })
   it('class / self / cls / __init__', () => {
     const source = 'class A:\n    def __init__(self):\n        self.x = 1'
     expect(labeled(source)).toEqual([
-      'class=クラス', 'def=関数', '__init__=コンストラクタ', 'self=自分自身', 'self=自分自身', '==代入',
+      'class=クラスを作る', 'def=関数を作る', '__init__=コンストラクタ', 'self=自分自身', 'self=自分自身', '==代入',
     ])
     expect(labeled('class A:\n    @classmethod\n    def m(cls):\n        return cls')).toContain('cls=このクラス')
   })
   it('self は第 1 引数にあるときだけ。属性名や普通の変数には付けない', () => {
     expect(labeled('self = 1')).toEqual(['==代入'])
-    expect(labeled('def f(a):\n    return a.self')).toEqual(['def=関数', 'return=呼び出し元に返す'])
+    expect(labeled('def f(a):\n    return a.self')).toEqual(['def=関数を作る', 'return=呼び出し元に返す'])
   })
 })
 
 describe('分岐', () => {
   it('if / elif / else', () => {
     expect(labeled('if a:\n    pass\nelif b:\n    pass\nelse:\n    pass')).toEqual([
-      'if=もし', 'pass=何もしない', 'elif=でなくて+もし', 'pass=何もしない', 'else=でなければ', 'pass=何もしない',
+      'if=もし', 'pass=何もしない', 'elif=でなくて、もし', 'pass=何もしない', 'else=でなければ', 'pass=何もしない',
     ])
   })
   it('式の if / else（三項）', () => {
@@ -82,7 +82,7 @@ describe('繰り返し', () => {
     expect(all('for x in xs:\n    pass')).toContain('in:loop')
   })
   it('while / break / continue', () => {
-    expect(labeled('while a:\n    break\n    continue')).toEqual(['while=真偽で繰り返す', 'break=抜ける', 'continue=次へ'])
+    expect(labeled('while a:\n    break\n    continue')).toEqual(['while=条件で繰り返す', 'break=ループを抜ける', 'continue=次の回へ'])
   })
   it('for … else / while … else', () => {
     expect(labeled('for x in xs:\n    pass\nelse:\n    pass')).toContain('else=最後まで回ったら')
@@ -90,7 +90,7 @@ describe('繰り返し', () => {
   })
   it('async for', () => {
     expect(labeled('async def f():\n    async for x in xs:\n        pass')).toEqual([
-      'async=非同期', 'def=関数', 'async=非同期', 'for=リストで繰り返す', 'pass=何もしない',
+      'async=非同期', 'def=関数を作る', 'async=非同期', 'for=リストで繰り返す', 'pass=何もしない',
     ])
   })
 })
@@ -128,7 +128,7 @@ describe('代入', () => {
   })
   it('引数の = は代入と区別する', () => {
     expect(labeled('f(a=1)')).toEqual(['==引数に指定'])
-    expect(labeled('def f(a=1):\n    pass')).toEqual(['def=関数', '==初期値', 'pass=何もしない'])
+    expect(labeled('def f(a=1):\n    pass')).toEqual(['def=関数を作る', '==なければこの値', 'pass=何もしない'])
   })
   it('注釈つき代入は代入', () => {
     expect(labeled('x: int = 3')).toEqual(['==代入'])
@@ -139,16 +139,16 @@ describe('例外・インポート・流れ', () => {
   it('try / except / else / finally / raise / assert', () => {
     const source = 'try:\n    pass\nexcept E as e:\n    raise\nelse:\n    pass\nfinally:\n    assert x'
     expect(labeled(source)).toEqual([
-      'try=試す', 'pass=何もしない', 'except=例外なら', 'as=として受け取る', 'raise=例外を出す',
-      'else=例外がなければ', 'pass=何もしない', 'finally=必ず実行', 'assert=確かめる',
+      'try=試す', 'pass=何もしない', 'except=エラーなら', 'as=として受け取る', 'raise=エラーを出す',
+      'else=エラーがなければ', 'pass=何もしない', 'finally=必ず実行', 'assert=確かめる',
     ])
   })
   it('raise … from', () => {
-    expect(labeled('raise A from e')).toEqual(['raise=例外を出す', 'from=原因は'])
+    expect(labeled('raise A from e')).toEqual(['raise=エラーを出す', 'from=原因は'])
   })
   it('import / from / as', () => {
-    expect(labeled('import a as b')).toEqual(['import=読み込む', 'as=別名'])
-    expect(labeled('from a import b as c')).toEqual(['from=から', 'import=読み込む', 'as=別名'])
+    expect(labeled('import a as b')).toEqual(['import=モジュールを読み込む', 'as=別名'])
+    expect(labeled('from a import b as c')).toEqual(['from=から', 'import=モジュールを読み込む', 'as=別名'])
   })
   it('with … as', () => {
     expect(labeled('with open(f) as g:\n    pass')).toEqual(['with=後始末つきで使う', 'as=として使う', 'pass=何もしない'])
@@ -172,13 +172,13 @@ describe('演算子', () => {
     expect(syntaxChips('a + b - c * d / e')).toEqual([])
   })
   it('*args / **kwargs はまとめる、呼び出しでは展開', () => {
-    expect(labeled('def f(*a, **k):\n    pass')).toEqual(['def=関数', '*=まとめる', '**=まとめる', 'pass=何もしない'])
+    expect(labeled('def f(*a, **k):\n    pass')).toEqual(['def=関数を作る', '*=まとめる', '**=まとめる', 'pass=何もしない'])
     expect(labeled('f(*a, **k)')).toEqual(['*=展開', '**=展開'])
     expect(labeled('a, *b = xs')).toEqual(['*=まとめる', '==代入'])
   })
   it('二項の * と、import * には付けない', () => {
     expect(labeled('x = a * b')).toEqual(['==代入'])
-    expect(labeled('from a import *')).toEqual(['from=から', 'import=読み込む'])
+    expect(labeled('from a import *')).toEqual(['from=から', 'import=モジュールを読み込む'])
   })
 })
 

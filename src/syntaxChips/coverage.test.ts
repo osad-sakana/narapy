@@ -45,7 +45,7 @@ describe('予約語の網羅', () => {
 })
 
 describe('ラベル', () => {
-  it('どれも短い（隣のラベルと重ならないよう 9 文字まで）', () => {
-    for (const label of CHIP_LABELS) expect([...label].length).toBeLessThanOrEqual(9)
+  it('どれも短い（隣のラベルと重ならないよう 10 文字まで）', () => {
+    for (const label of CHIP_LABELS) expect([...label].length).toBeLessThanOrEqual(10)
   })
 })

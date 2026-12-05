@@ -3,6 +3,7 @@
 import { PYODIDE_CDN, PYODIDE_MJS_HASH, verifiedImport } from './lib/pyodideLoader'
 import completionHelperSource from './completion_helper.py?raw'
 import missingCallSource from './lint/missingCall.py?raw'
+import nameMarksSource from './names/nameMarks.py?raw'
 import { parseCompletionItems, type CompletionWorkerOut } from './editor/completionMeta'
 import { memoizeRetryable } from './lib/memoizeRetryable'
 import { AUTOPEP8_REQUIREMENTS, FORMAT_PY } from './format/formatModule'
@@ -14,7 +15,8 @@ type FormatMessage = { type: 'format'; id: number; code: string }
 // import の先読み。応答は返さない（読み込みは背景で進む）
 type PreloadMessage = { type: 'preload'; code: string; line: number }
 type LintMessage = { type: 'lint'; id: number; code: string }
-type InMessage = QueryMessage | FormatMessage | LintMessage | PreloadMessage
+type NamesMessage = { type: 'names'; id: number; code: string }
+type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | PreloadMessage
 
 // 呼び出す Python 関数名は固定の対応表から選ぶ（メッセージ由来の文字列を実行に使わない）
 const PY_FUNCTIONS: Record<RequestType, string> = {
@@ -29,6 +31,8 @@ type OutMessage =
   | { type: 'format_error'; id: number }
   | { type: 'linted'; id: number; result: unknown }
   | { type: 'lint_error'; id: number }
+  | { type: 'names_done'; id: number; result: unknown }
+  | { type: 'names_error'; id: number }
 
 interface LoadPackageOptions {
   messageCallback?: (msg: string) => void
@@ -99,6 +103,7 @@ async function init(): Promise<void> {
 
   py.runPython(completionHelperSource)
   py.runPython(missingCallSource)
+  py.runPython(nameMarksSource)
 
   pyodide = py
   self.postMessage({ type: 'ready' } satisfies OutMessage)
@@ -204,6 +209,24 @@ async function handleLint({ id, code }: LintMessage): Promise<void> {
   }
 }
 
+function isNamesMessage(msg: InMessage): msg is NamesMessage {
+  return msg.type === 'names' && isValidId(msg.id) && typeof msg.code === 'string'
+}
+
+// 名前の解決（下線）。lint と同じく ast.parse だけで、autopep8 の導入には依存させない
+async function handleNames({ id, code }: NamesMessage): Promise<void> {
+  try {
+    await getInit()
+    if (!pyodide) throw new Error('pyodide not ready')
+    pyodide.globals.set('_names_src', code)
+    const raw = pyodide.runPython('_narapy_name_marks(_names_src)')
+    const result: unknown = typeof raw === 'string' ? JSON.parse(raw) : null
+    self.postMessage({ type: 'names_done', id, result } satisfies OutMessage)
+  } catch {
+    self.postMessage({ type: 'names_error', id } satisfies OutMessage)
+  }
+}
+
 function postFailure(type: RequestType, id: number): void {
   const out: OutMessage =
     type === 'complete' ? { type: 'complete_error', id } : { type: 'query_result', id, value: null }
@@ -221,6 +244,10 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
   }
   if (isLintMessage(msg)) {
     await handleLint(msg)
+    return
+  }
+  if (isNamesMessage(msg)) {
+    await handleNames(msg)
     return
   }
   if (isPreloadMessage(msg)) {

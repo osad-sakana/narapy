@@ -33,6 +33,7 @@ import { createFileSwitcher } from './editor/fileSwitcher'
 import { initTheme } from './theme/index'
 import { initFormatController } from './format/controller'
 import { initMissingCallLint } from './lint/controller'
+import { initSyntaxHighlight } from './syntaxChips/controller'
 import { initHamburgerMenu } from './menu/ui'
 import { applyProjectSwitch, type ApplyProjectSwitchDeps } from './project/applyProjectSwitch'
 import { initProjectBar } from './project/ui'
@@ -236,6 +237,14 @@ editorFileName.textContent = getActiveFile()
 initIndentVizPanel(editor, () => fileSwitcher.getEditorPath())
 
 
+// 構文のハイライト（チップ・日本語ラベル・名前の下線）。チェックボックスで切り替える
+const syntaxHighlight = initSyntaxHighlight({
+  editor,
+  checkbox: document.getElementById('syntaxHighlightToggle') as HTMLInputElement,
+  getEditorPath: () => fileSwitcher.getEditorPath(),
+  isSuppressed: () => instructorController.isOn(),
+})
+
 // () の付け忘れ警告。講師モード中は出さない
 const missingCallLint = initMissingCallLint({
   editor,
@@ -289,6 +298,7 @@ instructorController.setStateChangeListener(() => {
   syncInstructorMenuItem(instructorController.isOn())
   instructorBaselineButton.sync()
   missingCallLint.onSuppressedChanged()
+  syntaxHighlight.refresh()
 })
 
 // --- プロジェクトバー (issue #86) ---

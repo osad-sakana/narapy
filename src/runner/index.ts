@@ -38,6 +38,9 @@ export interface RunnerHandle {
   runGradeMode: (code: string, testCode: string, entryPath: string) => void
   // 実行中か。実行中のプロジェクト切替を止める判定に使う(issue #86)
   isRunning: () => boolean
+  // 直すまで実行できないエラーがあるとき、理由（ボタンの説明に出す）を渡して実行・ステップ実行を無効にする。
+  // null で解除。実行中は停止ボタンを使えるよう無効にしない
+  setRunBlocked: (reason: string | null) => void
 }
 
 export function initRunner(
@@ -107,9 +110,22 @@ export function initRunner(
     }
     // 実行中はステップ実行・採点の開始を割り込ませない（通常実行中に重ねて走らせると
     // Worker への postMessage が競合するため）
-    if (stepRunBtn) stepRunBtn.disabled = state
     if (gradeBtn) gradeBtn.disabled = state
+    refreshRunButtons()
     setRunStatus(state ? 'running' : outcome)
+  }
+
+  // 実行・ステップ実行ボタンの有効/無効は、実行中・Pygame 表示中・エラーで止めている状態から決める
+  let blockedReason: string | null = null
+  const stepRunTitle = stepRunBtn?.title ?? ''
+  function refreshRunButtons(): void {
+    const blocked = !running && blockedReason !== null
+    runBtn.disabled = pygameOpen || blocked
+    runBtn.title = blocked ? (blockedReason ?? '') : ''
+    if (stepRunBtn) {
+      stepRunBtn.disabled = running || blocked
+      stepRunBtn.title = blocked ? (blockedReason ?? '') : stepRunTitle
+    }
   }
 
   // Worker を終了して再生成する（メモリ枯渇・タイムアウト・フォールバック用）
@@ -276,12 +292,12 @@ export function initRunner(
       onOpen: () => {
         pygameOpen = true
         editor.updateOptions({ readOnly: true })
-        runBtn.disabled = true
+        refreshRunButtons()
       },
       onClose: () => {
         pygameOpen = false
         editor.updateOptions({ readOnly: false })
-        runBtn.disabled = false
+        refreshRunButtons()
         editor.focus()
       },
     })
@@ -347,10 +363,8 @@ export function initRunner(
           startRun(mode)
           return
         }
+        // 入力直後で診断の反映が間に合わなかった場合。検査し直した結果でカードとボタンは更新済み
         ensureLogVisible()
-        clearLog()
-        appendLog(`エラーが ${problems.length} 件あるため、まだ実行できません。`, 'warn')
-        appendLog('上のカードの「直し方」を見て直すと、実行できるようになります。', 'info')
       })
       .finally(() => { checking = false })
   }
@@ -379,6 +393,10 @@ export function initRunner(
   return {
     runTraceMode: () => startChecked('trace'),
     runGradeMode: (code, testCode, entryPath) => startRun('grade', code, testCode, entryPath),
+    setRunBlocked: (reason) => {
+      blockedReason = reason
+      refreshRunButtons()
+    },
     isRunning: () => running,
   }
 }

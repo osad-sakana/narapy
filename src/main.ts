@@ -255,11 +255,19 @@ const missingCallLint = initMissingCallLint({
 })
 
 // 入力中の構文エラー・未定義の名前の波線。講師モード中は出さない
+const renderProblemCards = initProblemPanel(editor)
+const RUN_BLOCKED_REASON = 'エラーが残っているため実行できません。実行ログの上のカードを見て直してください'
+// runner は diagnose より後に作るので、作成後に差し替える
+let setRunBlocked: (reason: string | null) => void = () => {}
 const diagnose = initDiagnose({
   editor,
   getEditorPath: () => fileSwitcher.getEditorPath(),
   isSuppressed: () => instructorController.isOn(),
-  onProblems: initProblemPanel(editor),
+  onProblems: items => {
+    renderProblemCards(items)
+    // 赤い問題（文法エラー・未定義の名前）が残っている間は実行ボタンを無効にする
+    setRunBlocked(items.some(item => item.severity === 'error') ? RUN_BLOCKED_REASON : null)
+  },
 })
 
 const runner = initRunner(
@@ -276,6 +284,7 @@ const runner = initRunner(
   () => missingCallLint.getRunWarnings(),
   () => diagnose.getBlockingProblems(),
 )
+setRunBlocked = runner.setRunBlocked
 
 gradeBtn.addEventListener('click', () => {
   const testCode = exerciseController.getTestCode()

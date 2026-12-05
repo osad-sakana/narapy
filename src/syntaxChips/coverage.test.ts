@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { EXCLUDED_SYMBOLS, KEYWORD_COVERAGE } from './coverage'
-import { CHIP_LABELS } from './labels'
+import { CHIP_LABELS, callValueMark } from './labels'
 import { syntaxChips } from './scan'
 
 // Python 3.12（Pyodide 0.27）の keyword.kwlist / keyword.softkwlist。
@@ -45,7 +45,7 @@ describe('予約語の網羅', () => {
 })
 
 describe('ラベル', () => {
-  it('どれも短い（隣のラベルと重ならないよう 10 文字まで）', () => {
-    for (const label of CHIP_LABELS) expect([...label].length).toBeLessThanOrEqual(10)
+  it('どれも短い（隣のラベルと重ならないよう 10 文字まで。関数の呼び出しの注記は例外）', () => {
+    for (const label of CHIP_LABELS.filter((l) => l !== callValueMark(null).label)) expect([...label].length).toBeLessThanOrEqual(10)
   })
 })

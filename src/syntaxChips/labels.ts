@@ -29,7 +29,7 @@ const mark = (kind: ChipKind, label: string): Mark => ({ kind, label })
 
 /** 値として使う関数呼び出し。型が分かるときだけ (型) を付ける */
 export function callValueMark(type: string | null): Mark {
-  return mark('function', type === null ? '戻り値を得る' : `戻り値を得る(${type})`)
+  return mark('function', type === null ? '関数を実行し、戻り値を得る' : `関数を実行し、戻り値を得る(${type})`)
 }
 
 /** 書き方によらず、語だけで決まるもの */

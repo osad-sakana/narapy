@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { syntaxChips as scanChips, type Chip } from './scan'
 
 /** 呼び出しのチップは「関数の呼び出し」の describe で確かめる。ほかのテストでは除く */
-const isCall = (chip: Chip): boolean => chip.label === '関数を実行' || chip.label.startsWith('戻り値を得る')
+const isCall = (chip: Chip): boolean => chip.label === '関数を実行' || chip.label.startsWith('関数を実行し、戻り値を得る')
 const syntaxChips = (source: string): Chip[] => scanChips(source).filter((chip) => !isCall(chip))
 
 /** チップごとに「文字=ラベル」の形にする（ラベルなしのチップは除く） */
@@ -272,14 +272,14 @@ describe('関数の呼び出し', () => {
   it('単独の呼び出しは「関数を実行」', () => {
     expect(calls('def f():\n    pass\nf()')).toEqual(['f=関数を実行'])
   })
-  it('値として使うと「戻り値を得る」。分かる型だけ付ける', () => {
-    expect(calls('x = foo()')).toEqual(['foo=戻り値を得る'])
-    expect(calls('x = len(a)')).toEqual(['len=戻り値を得る(int)'])
-    expect(calls('def f() -> int:\n    return 1\nx = f()')).toEqual(['f=戻り値を得る(int)'])
-    expect(calls('def g():\n    return 1\nx = g()')).toEqual(['g=戻り値を得る'])
+  it('値として使うと「関数を実行し、戻り値を得る」。分かる型だけ付ける', () => {
+    expect(calls('x = foo()')).toEqual(['foo=関数を実行し、戻り値を得る'])
+    expect(calls('x = len(a)')).toEqual(['len=関数を実行し、戻り値を得る(int)'])
+    expect(calls('def f() -> int:\n    return 1\nx = f()')).toEqual(['f=関数を実行し、戻り値を得る(int)'])
+    expect(calls('def g():\n    return 1\nx = g()')).toEqual(['g=関数を実行し、戻り値を得る'])
   })
   it('入れ子の呼び出しは外が実行、内が戻り値', () => {
-    expect(calls('print(len(a))')).toEqual(['print=関数を実行', 'len=戻り値を得る(int)'])
+    expect(calls('print(len(a))')).toEqual(['print=関数を実行', 'len=関数を実行し、戻り値を得る(int)'])
   })
   it('構文ではないので note の印を付ける（チップにしない）', () => {
     expect(scanChips('f()').filter(isCall).every((c) => c.note === true)).toBe(true)

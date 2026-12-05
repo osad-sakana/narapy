@@ -1,4 +1,5 @@
 import { translateErrorMessage } from '../runner/errorTranslator'
+import { findErrorReason } from '../runner/errorReasons'
 import type { Diagnostic } from './diagnoseResult'
 import type { LintMarker } from './markers'
 import type { ProblemItem } from '../problems/problemView'
@@ -8,34 +9,43 @@ export interface MarkerSeverities {
   readonly warning: number
 }
 
-const FALLBACK_SYNTAX = {
-  description: '文法エラーがあります。',
-  hint: '直前の行も含めて、書き方を見直してください。',
+const FALLBACK_SYNTAX: Described = {
+  description: '書き方に、Python が読み取れない所があります。',
+  hint: '直前の行も含めて、書き方を見直してみてください。',
 }
 
-// マーカーは Markdown を描画しないので、記号は「」で囲む。1 行目が何が、2 行目がどう直すか
+interface Described {
+  description: string
+  reason?: string
+  hint?: string
+}
+
+// マーカーは Markdown を描画しないので、記号は「」で囲む。1 行目が何が、2 行目がどう直すか。
+// 原因（reason）は長くなるのでホバーには含めず、問題カードにだけ出す
 export function buildDiagnosticMessage(d: Diagnostic): string {
   const { description, hint } = describe(d)
   return hint ? `${description}\n${hint}` : description
 }
 
-function describe(d: Diagnostic): { description: string; hint?: string } {
+function describe(d: Diagnostic): Described {
   switch (d.kind) {
     case 'syntax':
       return translateErrorMessage(d.errorType ?? 'SyntaxError', d.msg ?? '') ?? FALLBACK_SYNTAX
     case 'undefined_name': {
       const name = d.name ?? ''
       return {
-        description: `「${name}」という名前は定義されていません。`,
+        description: `「${name}」という名前が、まだ定義されていません。`,
+        reason: findErrorReason('NameError', `name '${name}' is not defined`) ?? undefined,
         hint: d.suggestion
-          ? `もしかして「${d.suggestion}」の書き間違いではありませんか？`
-          : `綴りを見直すか、使う前に「${name} = ...」と書いて定義してください。`,
+          ? `「${d.suggestion}」の書き間違いかもしれません。確かめてみてください。`
+          : `綴りを見直すか、使う前に「${name} = ...」と書いて定義してみてください。`,
       }
     }
     case 'unused_comparison':
       return {
-        description: 'この比較の結果が使われていません。',
-        hint: '値を入れたいときは「=」と書きます（例: a = 2）。「==」は比べるだけで、変数は変わりません。',
+        description: 'この比較の結果が、どこにも使われていません。',
+        reason: '「==」は2つの値が等しいか調べるだけで、結果を使わないと何も起きません。',
+        hint: '値を入れたいときは「=」と書きます（例: a = 2）。',
       }
   }
 }
@@ -46,12 +56,17 @@ const BADGES: Record<Diagnostic['kind'], string> = {
   unused_comparison: '比較',
 }
 
+function describeForCard(d: Diagnostic): { title: string; reason?: string; hint?: string } {
+  const { description, reason, hint } = describe(d)
+  return { title: description, reason, hint }
+}
+
 // 実行ログ上の問題カード用。マーカーと同じ文言・位置を使う
 export function toProblemItems(diagnostics: readonly Diagnostic[]): ProblemItem[] {
   return diagnostics.map(d => ({
     severity: d.severity,
     code: BADGES[d.kind],
-    message: buildDiagnosticMessage(d),
+    ...describeForCard(d),
     line: d.line,
     col: d.col,
     endLine: d.endLine,

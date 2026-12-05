@@ -1,9 +1,12 @@
 import { findMisusedReservedWord } from './reservedWord'
+import { findErrorReason } from './errorReasons'
 
 export interface TranslatedError {
   line: number | null
   errorType: string
   description: string
+  // なぜそうなるのか（載っていないエラーでは省く）
+  reason?: string
   hint?: string
   // false の場合、description は定型文または部分的な日本語化にとどまり、
   // rawMessage に英語原文が入る（ログ画面での未翻訳バッジ表示に使う）
@@ -493,6 +496,7 @@ function reservedWordError(keyword: string, line: number | null, message: string
 
 export interface TranslatedMessage {
   description: string
+  reason?: string
   hint?: string
 }
 
@@ -507,7 +511,11 @@ export function translateErrorMessage(errorType: string, message: string): Trans
     if (!m) continue
     if (rule.generic) return null
     const groups = m.slice(1)
-    return { description: rule.description(...groups), hint: rule.hint?.(...groups) }
+    return {
+      description: rule.description(...groups),
+      reason: findErrorReason(errorType, message) ?? undefined,
+      hint: rule.hint?.(...groups),
+    }
   }
   return null
 }
@@ -539,6 +547,7 @@ export function translatePythonError(raw: string): TranslatedError | null {
           line,
           errorType,
           description: rule.description(...groups),
+          reason: rule.generic ? undefined : (findErrorReason(errorType, message) ?? undefined),
           hint: rule.hint?.(...groups),
           matched: !rule.generic,
           rawMessage: message,

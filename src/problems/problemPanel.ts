@@ -36,11 +36,11 @@ function excerpt(view: ProblemView): HTMLElement {
   const ghost = el('span', 'ex-ghost', line.before)
   ghost.setAttribute('aria-hidden', 'true')
   under.append(ghost, el('span', 'ex-under', range))
-  box.append(codeLine('', under))
+  box.append(codeLine('', under, 'ex-line ex-underline'))
   return box
 }
 
-function card(item: ProblemItem, lines: readonly string[], hooks: ProblemPanelHooks): HTMLElement {
+export function buildProblemCard(item: ProblemItem, lines: readonly string[], hooks: ProblemPanelHooks): HTMLElement {
   const view = problemView(item, lines)
   const li = el('li', `problem ${view.severity}`)
 
@@ -50,14 +50,18 @@ function card(item: ProblemItem, lines: readonly string[], hooks: ProblemPanelHo
   badge.title = 'この位置へ移る'
   badge.addEventListener('click', () => hooks.jump(item))
   head.append(badge, el('strong', 'problem-title', view.title), el('span', 'problem-where', view.where))
-  li.append(head, excerpt(view))
+  li.append(head)
+  if (view.hasSource) li.append(excerpt(view))
 
-  if (view.hint) {
-    const help = el('div', 'problem-help')
-    help.append(el('span', 'problem-help-tag', '直し方'), el('span', 'problem-help-text', view.hint))
-    li.append(help)
-  }
+  if (view.reason) li.append(helpRow('原因', view.reason))
+  if (view.hint) li.append(helpRow('直し方', view.hint))
   return li
+}
+
+function helpRow(tag: string, text: string): HTMLElement {
+  const row = el('div', 'problem-help')
+  row.append(el('span', 'problem-help-tag', tag), el('span', 'problem-help-text', text))
+  return row
 }
 
 // 問題の一覧。問題がないときは隠す
@@ -68,5 +72,5 @@ export function renderProblems(
   hooks: ProblemPanelHooks,
 ): void {
   list.hidden = items.length === 0
-  list.replaceChildren(...items.map(item => card(item, lines, hooks)))
+  list.replaceChildren(...items.map(item => buildProblemCard(item, lines, hooks)))
 }

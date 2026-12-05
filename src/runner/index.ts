@@ -52,6 +52,8 @@ export function initRunner(
   ensureLogVisible: () => void = () => {},
   // 実行ログに出す警告（() の付け忘れなど）。採点は entryPath のファイルが対象で行番号が合わないため出さない
   getRunWarnings: () => readonly string[] = () => [],
+  // 実行・ステップ実行の前に呼ぶ。文法エラーなど直すまで実行できない問題があれば、その件数ぶん返す
+  findBlockingProblems: () => Promise<readonly unknown[]> = () => Promise.resolve([]),
 ): RunnerHandle {
   const runBtn     = document.getElementById('runBtn')     as HTMLButtonElement
   const copyLogBtn = document.getElementById('copyLogBtn') as HTMLButtonElement
@@ -234,7 +236,7 @@ export function initRunner(
         } else {
           const translated = translatePythonError(msg.payload)
           if (translated) {
-            appendErrorBlock({ ...translated, raw: msg.payload })
+            appendErrorBlock({ ...translated, raw: msg.payload }, lastRunLines)
           } else {
             appendLog(`[エラー] ${msg.payload}`, 'error')
           }
@@ -285,6 +287,9 @@ export function initRunner(
     })
   }
 
+  // エラーカードに抜粋を出すため、直近に実行したコードの行を覚えておく
+  let lastRunLines: readonly string[] = []
+
   function startRun(mode: 'normal' | 'trace' | 'grade' = 'normal', gradeCode?: string, testCode?: string, entryPath?: string): void {
     if (running || pygameOpen || pygameConfirming) return
 
@@ -302,6 +307,7 @@ export function initRunner(
       return
     }
 
+    lastRunLines = code.split('\n')
     const project = getRunFiles()
     const route = routeRun(mode, code, testCode, project.files)
     if (route.kind === 'pygame') {
@@ -329,12 +335,32 @@ export function initRunner(
     worker.postMessage({ type: 'run', code, files, directories, mode, testCode, entryPath } satisfies RunPayload)
   }
 
+  // 直すまで実行できないエラーがあるときは実行せず、カードを見るよう案内する
+  let checking = false
+  function startChecked(mode: 'normal' | 'trace'): void {
+    if (running || pygameOpen || pygameConfirming || checking) return
+    checking = true
+    findBlockingProblems()
+      .catch(() => [])
+      .then(problems => {
+        if (problems.length === 0) {
+          startRun(mode)
+          return
+        }
+        ensureLogVisible()
+        clearLog()
+        appendLog(`エラーが ${problems.length} 件あるため、まだ実行できません。`, 'warn')
+        appendLog('上のカードの「直し方」を見て直すと、実行できるようになります。', 'info')
+      })
+      .finally(() => { checking = false })
+  }
+
   runBtn.addEventListener('click', () => {
     if (running) {
       stopExecution()
       return
     }
-    startRun()
+    startChecked('normal')
   })
 
   copyLogBtn.addEventListener('click', async () => {
@@ -351,7 +377,7 @@ export function initRunner(
   })
 
   return {
-    runTraceMode: () => startRun('trace'),
+    runTraceMode: () => startChecked('trace'),
     runGradeMode: (code, testCode, entryPath) => startRun('grade', code, testCode, entryPath),
     isRunning: () => running,
   }

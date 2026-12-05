@@ -163,6 +163,40 @@ describe('initDiagnose', () => {
   })
 })
 
+describe('getBlockingProblems', () => {
+  const error = { kind: 'syntax', severity: 'error', line: 1, col: 1, endLine: 1, endCol: 3, errorType: 'SyntaxError', msg: "expected ':'" } as const
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    setModelMarkers.mockReset()
+    requestLint.mockReset()
+    models.length = 0
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('error の診断だけを返し、警告は止める理由にしない', async () => {
+    requestLint.mockResolvedValue({ status: 'ok', diagnostics: [warning, error] })
+    const { lint } = setup()
+    await flush()
+    const blocking = await lint.getBlockingProblems()
+    expect(blocking).toHaveLength(1)
+    expect(blocking[0]).toMatchObject({ severity: 'error', code: '文法' })
+  })
+
+  it('検査できなかったときは空（実行は止めない）', async () => {
+    requestLint.mockResolvedValue({ status: 'unavailable' })
+    const { lint } = setup()
+    await flush()
+    expect(await lint.getBlockingProblems()).toEqual([])
+  })
+
+  it('講師モードでは空', async () => {
+    requestLint.mockResolvedValue({ status: 'ok', diagnostics: [error] })
+    const { lint } = setup({ suppressed: true })
+    expect(await lint.getBlockingProblems()).toEqual([])
+  })
+})
+
 describe('起動待ちの再試行', () => {
   beforeEach(() => {
     vi.useFakeTimers()

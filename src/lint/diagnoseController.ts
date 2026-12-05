@@ -25,6 +25,9 @@ export interface DiagnoseDeps {
 export interface DiagnoseController {
   // 講師モードの切替時に呼ぶ。ON なら全ファイルの波線を消し、OFF なら検査し直す
   onSuppressedChanged: () => void
+  // 実行前に最新のコードを検査し直し、実行を止めるべきエラー（severity が error のもの）を返す。
+  // 検査できなかったとき（Worker 未起動・失敗・講師モード）は空配列で、実行は止めない
+  getBlockingProblems: () => Promise<readonly ProblemItem[]>
 }
 
 // 入力中の構文エラー・未定義の名前などを、実行せずに波線で知らせる
@@ -37,17 +40,17 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }
     onProblems?.([])
   }
 
-  const check = async (): Promise<void> => {
+  const check = async (): Promise<readonly ProblemItem[]> => {
     const model = editor.getModel()
-    if (!model) return
+    if (!model) return []
     if (isSuppressed() || !getEditorPath().endsWith('.py')) {
       clearMarkers(model)
-      return
+      return []
     }
 
     const sentVersion = model.getVersionId()
     const result = await requestDiagnose(model.getValue())
-    if (result.status === 'superseded') return
+    if (result.status === 'superseded') return []
 
     const decision = decideLintApply({
       sameModel: editor.getModel() === model,
@@ -56,14 +59,14 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }
       suppressed: isSuppressed(),
       isPython: getEditorPath().endsWith('.py'),
     })
-    if (decision === 'stale') return
+    if (decision === 'stale') return []
     if (decision === 'clear' || result.status !== 'ok') {
       clearMarkers(model)
       if (decision === 'apply' && (result.status === 'timeout' || result.status === 'unavailable') && retries < MAX_RETRIES) {
         retries += 1
         arm(RETRY_MS)
       }
-      return
+      return []
     }
     monaco.editor.setModelMarkers(
       model,
@@ -73,7 +76,9 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }
         warning: monaco.MarkerSeverity.Warning,
       }),
     )
-    onProblems?.(toProblemItems(result.diagnostics))
+    const items = toProblemItems(result.diagnostics)
+    onProblems?.(items)
+    return items
   }
 
   const arm = (delayMs: number): void => {
@@ -101,6 +106,12 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }
   runNow()
 
   return {
+    async getBlockingProblems() {
+      if (timer) clearTimeout(timer)
+      timer = null
+      const items = await check()
+      return items.filter(item => item.severity === 'error')
+    },
     onSuppressedChanged() {
       if (isSuppressed()) {
         if (timer) clearTimeout(timer)

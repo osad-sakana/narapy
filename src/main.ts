@@ -1,7 +1,7 @@
 import { KeyMod, KeyCode } from 'monaco-editor'
 import { initLayout } from './layout/index'
 import { initRunner } from './runner/index'
-import { clearLog, appendLog } from './runner/log'
+import { clearLog, appendLog, setJumpToLineHook } from './runner/log'
 import { createEditor, createEditorModelHost, getValue } from './editor/index'
 import { createFileOpener, createModelRegistry } from './editor/modelRegistry'
 import { initFontSizeControls } from './editor/fontSize'
@@ -274,6 +274,7 @@ const runner = initRunner(
   (json) => exerciseController.onGradeResult(json),
   layout.ensureLogPanelVisible,
   () => missingCallLint.getRunWarnings(),
+  () => diagnose.getBlockingProblems(),
 )
 
 gradeBtn.addEventListener('click', () => {
@@ -418,3 +419,10 @@ initAbout()
 initHamburgerMenu([
   createInstructorMenuAction(instructorController),
 ])
+
+// 実行ログのエラーカードのバッジを押すと、エディタのその行へ移る
+setJumpToLineHook(line => {
+  editor.setPosition({ lineNumber: line, column: 1 })
+  editor.revealLineInCenterIfOutsideViewport(line)
+  editor.focus()
+})

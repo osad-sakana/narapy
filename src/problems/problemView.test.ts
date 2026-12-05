@@ -1,25 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { problemView, splitMessage } from './problemView'
+import { problemView } from './problemView'
 import type { ProblemItem } from './problemView'
 
 const item = (over: Partial<ProblemItem> = {}): ProblemItem => ({
   severity: 'error',
   code: '文法',
-  message: 'コロン（:）が必要です。\n行の最後にコロンを付けてください。',
+  title: 'コロン（:）が必要です。',
+  reason: '理由です。',
+  hint: '行の最後にコロンを付けてください。',
   line: 2,
   col: 4,
   endLine: 2,
   endCol: 7,
   ...over,
-})
-
-describe('splitMessage', () => {
-  it('1 行目が見出し、残りが直し方', () => {
-    expect(splitMessage('a\nb\nc')).toEqual({ title: 'a', hint: 'b\nc' })
-  })
-  it('1 行だけなら直し方なし', () => {
-    expect(splitMessage('a')).toEqual({ title: 'a', hint: undefined })
-  })
 })
 
 describe('problemView', () => {
@@ -56,9 +49,10 @@ describe('problemView', () => {
     expect(problemView(item(), lines).where).toBe('2行目 4列')
   })
 
-  it('見出しと直し方を分ける', () => {
+  it('何が・なぜ・どう直すを渡す', () => {
     const v = problemView(item(), lines)
     expect(v.title).toBe('コロン（:）が必要です。')
+    expect(v.reason).toBe('理由です。')
     expect(v.hint).toBe('行の最後にコロンを付けてください。')
   })
 })

@@ -57,13 +57,13 @@ describe('buildDiagnosticMessage', () => {
 
   it('知らないメッセージは定型文にして英語を出さない', () => {
     const message = buildDiagnosticMessage(syntax('some brand new message'))
-    expect(message).toContain('文法エラーがあります')
+    expect(message).toContain('読み取れない')
     expect(message).not.toContain('brand new')
   })
 
   it('未定義の名前は候補を案内する', () => {
     const d: Diagnostic = { kind: 'undefined_name', severity: 'error', ...pos, name: 'pritn', suggestion: 'print' }
-    expect(buildDiagnosticMessage(d)).toBe('「pritn」という名前は定義されていません。\nもしかして「print」の書き間違いではありませんか？')
+    expect(buildDiagnosticMessage(d)).toBe('「pritn」という名前が、まだ定義されていません。\n「print」の書き間違いかもしれません。確かめてみてください。')
   })
 
   it('候補がないときは定義を促す', () => {
@@ -73,7 +73,7 @@ describe('buildDiagnosticMessage', () => {
 
   it('比較しただけの式', () => {
     const d: Diagnostic = { kind: 'unused_comparison', severity: 'warning', ...pos }
-    expect(buildDiagnosticMessage(d)).toContain('比較の結果が使われていません')
+    expect(buildDiagnosticMessage(d)).toContain('比較の結果が、どこにも使われていません')
   })
 })
 

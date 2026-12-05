@@ -41,6 +41,8 @@ function describe(d: Diagnostic): Described {
           : `綴りを見直すか、使う前に「${name} = ...」と書いて定義してみてください。`,
       }
     }
+    case 'call_arguments':
+      return describeCallArguments(d)
     case 'unused_comparison':
       return {
         description: 'この比較の結果が、どこにも使われていません。',
@@ -50,10 +52,31 @@ function describe(d: Diagnostic): Described {
   }
 }
 
+function describeCallArguments(d: Diagnostic): Described {
+  const name = d.name ?? ''
+  const reason = 'def の () に書いた引数は、初期値（= で書く値）がなければ、呼び出すときに必ず渡す決まりです。'
+  if (d.problem === 'too_many') {
+    const expected = d.expected ?? 0
+    const accepts = expected === 0 ? '引数を受け取りません' : `引数を ${expected} 個までしか受け取れません`
+    return {
+      description: `関数「${name}」は${accepts}が、${d.given ?? 0} 個渡しています。`,
+      reason: '関数が受け取る引数は、def の () の中に書いた分だけです。',
+      hint: '渡す引数を減らすか、def の () に引数を足してください。',
+    }
+  }
+  const missing = (d.missing ?? []).map(m => `「${m}」`).join('')
+  return {
+    description: `関数「${name}」の呼び出しに、引数${missing}が足りません。`,
+    reason,
+    hint: `「${name}(...)」のかっこの中に、${missing}に渡す値を書いてください。`,
+  }
+}
+
 const BADGES: Record<Diagnostic['kind'], string> = {
   syntax: '文法',
   undefined_name: '名前',
   unused_comparison: '比較',
+  call_arguments: '引数',
 }
 
 function describeForCard(d: Diagnostic): { title: string; reason?: string; hint?: string } {

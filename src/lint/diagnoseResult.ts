@@ -1,4 +1,4 @@
-export type DiagnosticKind = 'syntax' | 'undefined_name' | 'unused_comparison'
+export type DiagnosticKind = 'syntax' | 'undefined_name' | 'unused_comparison' | 'call_arguments'
 
 export interface Diagnostic {
   readonly kind: DiagnosticKind
@@ -13,6 +13,11 @@ export interface Diagnostic {
   // undefined_name のとき
   readonly name?: string
   readonly suggestion?: string | null
+  // call_arguments のとき（name も使う）。missing は足りない引数の名前、too_many は受け取れる数と渡した数
+  readonly problem?: 'missing' | 'too_many'
+  readonly missing?: readonly string[]
+  readonly expected?: number
+  readonly given?: number
 }
 
 // ok 以外は診断を出せない（または出さない）ケース。superseded は後続の要求に置き換わった古い要求で、
@@ -25,10 +30,27 @@ export type DiagnoseResult =
   | { status: 'timeout' }
   | { status: 'superseded' }
 
-const KINDS: readonly string[] = ['syntax', 'undefined_name', 'unused_comparison']
+const KINDS: readonly string[] = ['syntax', 'undefined_name', 'unused_comparison', 'call_arguments']
 
 function isPositiveInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+function parseCallArguments(d: Record<string, unknown>, base: Diagnostic): Diagnostic | null {
+  if (typeof d.name !== 'string') return null
+  if (d.problem === 'missing') {
+    const { missing } = d
+    if (!Array.isArray(missing) || missing.length === 0 || !missing.every(m => typeof m === 'string')) return null
+    return { ...base, name: d.name, problem: 'missing', missing: missing as string[] }
+  }
+  if (d.problem === 'too_many' && isCount(d.expected) && isCount(d.given)) {
+    return { ...base, name: d.name, problem: 'too_many', expected: d.expected, given: d.given }
+  }
+  return null
 }
 
 function parseDiagnostic(value: unknown): Diagnostic | null {
@@ -48,6 +70,7 @@ function parseDiagnostic(value: unknown): Diagnostic | null {
     const suggestion = typeof d.suggestion === 'string' ? d.suggestion : null
     return { ...base, name: d.name, suggestion }
   }
+  if (d.kind === 'call_arguments') return parseCallArguments(d, base)
   return base
 }
 

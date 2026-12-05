@@ -5,9 +5,13 @@ import { loadPyodide, type PyodideInterface } from 'pyodide'
 // 本番と同じ Pyodide(CPython 3.12) で Python 側の検出ロジックを検証する。
 let py: PyodideInterface
 
+// 本番の補完 Worker は、これらの Python を 1 つの Pyodide のグローバルへ順に読み込む。
+// 同じ名前の関数を定義すると後から読んだ方が先の動作を壊すので、本番と同じ順で読み込んで検証する
+const PYTHON_SOURCES = ['./missingCall.py', '../names/nameMarks.py', './diagnose.py']
+
 beforeAll(async () => {
   py = await loadPyodide()
-  py.runPython(readFileSync(new URL('./diagnose.py', import.meta.url), 'utf-8'))
+  for (const path of PYTHON_SOURCES) py.runPython(readFileSync(new URL(path, import.meta.url), 'utf-8'))
 }, 60_000)
 
 interface Diag {
@@ -21,6 +25,10 @@ interface Diag {
   msg?: string
   name?: string
   suggestion?: string | null
+  problem?: string
+  missing?: string[]
+  expected?: number
+  given?: number
 }
 interface Result { status: string; diagnostics?: Diag[] }
 
@@ -169,6 +177,92 @@ describe('比較しただけの式', () => {
     ['assert', 'a = 1\nassert a == 2'],
   ])('出さない: %s', (_label, source) => {
     expect(diagnose(source).diagnostics).toEqual([])
+  })
+})
+
+describe('関数呼び出しの引数', () => {
+  const calls = (source: string): Diag[] => (diagnose(source).diagnostics ?? []).filter(d => d.kind === 'call_arguments')
+
+  it('必要な引数が足りない（利用者が踏んだ例）', () => {
+    const [d] = calls('def fizzbuzz(time):\n    pass\n\nfizzbuzz()')
+    expect(d).toMatchObject({
+      kind: 'call_arguments', severity: 'error', name: 'fizzbuzz', problem: 'missing', missing: ['time'],
+      line: 4, col: 1, endLine: 4, endCol: 11,
+    })
+  })
+
+  it('足りない引数をすべて挙げる', () => {
+    expect(calls('def f(a, b, c=1):\n    pass\nf(1)')[0].missing).toEqual(['b'])
+    expect(calls('def f(a, b):\n    pass\nf()')[0].missing).toEqual(['a', 'b'])
+  })
+
+  it('キーワード引数で渡していれば足りている', () => {
+    expect(calls('def f(a, b):\n    pass\nf(1, b=2)')).toEqual([])
+    expect(calls('def f(a, *, key):\n    pass\nf(1)')[0].missing).toEqual(['key'])
+  })
+
+  it('引数が多すぎる', () => {
+    const [d] = calls('def f(a):\n    pass\nf(1, 2, 3)')
+    expect(d).toMatchObject({ problem: 'too_many', expected: 1, given: 3 })
+  })
+
+  it('初期値・*args・**kwargs があれば見逃す', () => {
+    expect(calls('def f(a=1):\n    pass\nf()')).toEqual([])
+    expect(calls('def f(*args):\n    pass\nf(1, 2, 3)')).toEqual([])
+    expect(calls('def f(a, **kw):\n    pass\nf(1, x=2)')).toEqual([])
+  })
+
+  it('呼び出し側が *x / **x のときは数えられないので見逃す', () => {
+    expect(calls('def f(a, b):\n    pass\nxs = [1, 2]\nf(*xs)')).toEqual([])
+    expect(calls('def f(a, b):\n    pass\nd = {}\nf(**d)')).toEqual([])
+  })
+
+  it.each([
+    ['2 回定義されている', 'def f(a):\n    pass\ndef f():\n    pass\nf()'],
+    ['代入で上書きされる', 'def f(a):\n    pass\nf = print\nf()'],
+    ['デコレータ付き', 'def deco(g):\n    return g\n@deco\ndef f(a):\n    pass\nf()'],
+    ['クラスのメソッド', 'class A:\n    def f(self, a):\n        pass\nf()'],
+    ['同名の引数で隠される', 'def f(a):\n    pass\ndef g(f):\n    f()'],
+    ['import で上書きされる', 'def f(a):\n    pass\nfrom m import f\nf()'],
+  ])('見逃す: %s', (_label, source) => {
+    expect(calls(source)).toEqual([])
+  })
+
+  it('メソッド呼び出し（obj.f()）は対象外', () => {
+    expect(calls('def f(a):\n    pass\nobj.f()')).toEqual([])
+  })
+
+  it('絵文字（UTF-16 で 2 文字）の後ろでも列が合う', () => {
+    const [d] = calls('def f(a):\n    pass\nprint("😀"); f()')
+    expect(d).toMatchObject({ line: 3, col: 14, endCol: 17 })
+  })
+})
+
+describe('他の Python 側モジュールとの共存', () => {
+  function run(fnName: string, source: string): unknown {
+    const fn = py.globals.get(fnName)
+    try {
+      return JSON.parse(fn(source) as string)
+    } finally {
+      fn.destroy()
+    }
+  }
+
+  it('() の付け忘れ検査が、diagnose の読み込み後も動く', () => {
+    expect(run('_narapy_missing_call', 'print')).toEqual({
+      status: 'ok',
+      warnings: [{ name: 'print', kind: 'expr', line: 1, col: 1, endCol: 6 }],
+    })
+  })
+
+  it('全角文字の後ろでも () の付け忘れの列が合う', () => {
+    expect(run('_narapy_missing_call', 'x = "😀"; print')).toMatchObject({
+      warnings: [{ name: 'print', col: 11, endCol: 16 }],
+    })
+  })
+
+  it('名前の下線の解決が、diagnose の読み込み後も動く', () => {
+    expect(run('_narapy_name_marks', 'def f():\n    pass\nf()')).toMatchObject({ status: 'ok' })
   })
 })
 

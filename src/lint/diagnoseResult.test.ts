@@ -14,6 +14,8 @@ describe('parseDiagnoseResult', () => {
         { kind: 'undefined_name', severity: 'error', ...pos, name: 'pritn', suggestion: 'print' },
         { kind: 'undefined_name', severity: 'error', ...pos, name: 'zzz', suggestion: null },
         { kind: 'unused_comparison', severity: 'warning', ...pos },
+        { kind: 'call_arguments', severity: 'error', ...pos, name: 'f', problem: 'missing', missing: ['a'] },
+        { kind: 'call_arguments', severity: 'error', ...pos, name: 'f', problem: 'too_many', expected: 1, given: 2 },
       ],
     })
     expect(r?.status).toBe('ok')
@@ -32,6 +34,9 @@ describe('parseDiagnoseResult', () => {
     ['未知の severity', { status: 'ok', diagnostics: [{ kind: 'unused_comparison', severity: 'info', ...pos }] }],
     ['位置が 0', { status: 'ok', diagnostics: [{ kind: 'unused_comparison', severity: 'warning', ...pos, line: 0 }] }],
     ['syntax に msg がない', { status: 'ok', diagnostics: [{ kind: 'syntax', severity: 'error', ...pos }] }],
+    ['call_arguments に problem がない', { status: 'ok', diagnostics: [{ kind: 'call_arguments', severity: 'error', ...pos, name: 'f' }] }],
+    ['missing なのに missing が配列でない', { status: 'ok', diagnostics: [{ kind: 'call_arguments', severity: 'error', ...pos, name: 'f', problem: 'missing', missing: 'a' }] }],
+    ['too_many に件数がない', { status: 'ok', diagnostics: [{ kind: 'call_arguments', severity: 'error', ...pos, name: 'f', problem: 'too_many' }] }],
     ['undefined_name に name がない', { status: 'ok', diagnostics: [{ kind: 'undefined_name', severity: 'error', ...pos }] }],
   ])('不正な形は null: %s', (_label, value) => {
     expect(parseDiagnoseResult(value)).toBeNull()
@@ -69,6 +74,22 @@ describe('buildDiagnosticMessage', () => {
   it('候補がないときは定義を促す', () => {
     const d: Diagnostic = { kind: 'undefined_name', severity: 'error', ...pos, name: 'foo', suggestion: null }
     expect(buildDiagnosticMessage(d)).toContain('「foo = ...」')
+  })
+
+  it('引数が足りない呼び出しは 何が・直し方 を日本語にする', () => {
+    const d: Diagnostic = { kind: 'call_arguments', severity: 'error', ...pos, name: 'fizzbuzz', problem: 'missing', missing: ['time'] }
+    expect(buildDiagnosticMessage(d)).toBe('関数「fizzbuzz」の呼び出しに、引数「time」が足りません。\n「fizzbuzz(...)」のかっこの中に、「time」に渡す値を書いてください。')
+  })
+
+  it('足りない引数が複数のとき', () => {
+    const d: Diagnostic = { kind: 'call_arguments', severity: 'error', ...pos, name: 'f', problem: 'missing', missing: ['a', 'b'] }
+    expect(buildDiagnosticMessage(d)).toContain('引数「a」「b」が足りません')
+  })
+
+  it('引数が多すぎる呼び出し', () => {
+    const d: Diagnostic = { kind: 'call_arguments', severity: 'error', ...pos, name: 'f', problem: 'too_many', expected: 1, given: 3 }
+    expect(buildDiagnosticMessage(d)).toContain('引数を 1 個までしか受け取れませんが、3 個渡しています')
+    expect(buildDiagnosticMessage({ ...d, expected: 0, given: 2 })).toContain('引数を受け取りませんが、2 個渡しています')
   })
 
   it('比較しただけの式', () => {

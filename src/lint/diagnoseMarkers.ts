@@ -1,6 +1,7 @@
 import { translateErrorMessage } from '../runner/errorTranslator'
 import type { Diagnostic } from './diagnoseResult'
 import type { LintMarker } from './markers'
+import type { ProblemItem } from '../problems/problemView'
 
 export interface MarkerSeverities {
   readonly error: number
@@ -37,6 +38,25 @@ function describe(d: Diagnostic): { description: string; hint?: string } {
         hint: '値を入れたいときは「=」と書きます（例: a = 2）。「==」は比べるだけで、変数は変わりません。',
       }
   }
+}
+
+const BADGES: Record<Diagnostic['kind'], string> = {
+  syntax: '文法',
+  undefined_name: '名前',
+  unused_comparison: '比較',
+}
+
+// 実行ログ上の問題カード用。マーカーと同じ文言・位置を使う
+export function toProblemItems(diagnostics: readonly Diagnostic[]): ProblemItem[] {
+  return diagnostics.map(d => ({
+    severity: d.severity,
+    code: BADGES[d.kind],
+    message: buildDiagnosticMessage(d),
+    line: d.line,
+    col: d.col,
+    endLine: d.endLine,
+    endCol: d.endCol,
+  }))
 }
 
 // monaco を import しない純粋関数にするため、severity は呼び出し側から受け取る

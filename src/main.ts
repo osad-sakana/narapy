@@ -34,6 +34,7 @@ import { initTheme } from './theme/index'
 import { initFormatController } from './format/controller'
 import { initMissingCallLint } from './lint/controller'
 import { initDiagnose } from './lint/diagnoseController'
+import { initProblemPanel } from './problems/index'
 import { initSyntaxHighlight } from './syntaxChips/controller'
 import { initHamburgerMenu } from './menu/ui'
 import { applyProjectSwitch, type ApplyProjectSwitchDeps } from './project/applyProjectSwitch'
@@ -258,6 +259,7 @@ const diagnose = initDiagnose({
   editor,
   getEditorPath: () => fileSwitcher.getEditorPath(),
   isSuppressed: () => instructorController.isOn(),
+  onProblems: initProblemPanel(editor),
 })
 
 const runner = initRunner(

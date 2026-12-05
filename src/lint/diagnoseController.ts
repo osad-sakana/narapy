@@ -2,7 +2,8 @@ import * as monaco from 'monaco-editor'
 import type { EditorInstance } from '../editor/index'
 import { requestDiagnose } from '../editor/completion'
 import { decideLintApply } from './decide'
-import { toDiagnoseMarkers } from './diagnoseMarkers'
+import { toDiagnoseMarkers, toProblemItems } from './diagnoseMarkers'
+import type { ProblemItem } from '../problems/problemView'
 
 const MARKER_OWNER = 'narapy.diagnose'
 // 入力の途中（書きかけの括弧など）で赤く点滅しないよう、入力が止まってから検査する
@@ -17,6 +18,8 @@ export interface DiagnoseDeps {
   readonly getEditorPath: () => string
   // 講師モードなど、診断を出さない状態か
   readonly isSuppressed: () => boolean
+  // 実行ログ上の問題カードを更新する。空配列なら問題なし（隠す）
+  readonly onProblems?: (items: readonly ProblemItem[]) => void
 }
 
 export interface DiagnoseController {
@@ -25,12 +28,13 @@ export interface DiagnoseController {
 }
 
 // 入力中の構文エラー・未定義の名前などを、実行せずに波線で知らせる
-export function initDiagnose({ editor, getEditorPath, isSuppressed }: DiagnoseDeps): DiagnoseController {
+export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }: DiagnoseDeps): DiagnoseController {
   let timer: ReturnType<typeof setTimeout> | null = null
   let retries = 0
 
   const clearMarkers = (model: monaco.editor.ITextModel): void => {
     monaco.editor.setModelMarkers(model, MARKER_OWNER, [])
+    onProblems?.([])
   }
 
   const check = async (): Promise<void> => {
@@ -69,6 +73,7 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed }: DiagnoseDe
         warning: monaco.MarkerSeverity.Warning,
       }),
     )
+    onProblems?.(toProblemItems(result.diagnostics))
   }
 
   const arm = (delayMs: number): void => {

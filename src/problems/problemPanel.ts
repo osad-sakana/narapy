@@ -1,0 +1,72 @@
+import { problemView } from './problemView'
+import type { ProblemItem, ProblemView } from './problemView'
+
+export interface ProblemPanelHooks {
+  // カードのバッジを押したとき、その位置へ移る
+  readonly jump: (item: ProblemItem) => void
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag)
+  if (className !== undefined) node.className = className
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+function codeLine(no: string, content: Node | string, className = 'ex-line'): HTMLElement {
+  const row = el('div', className)
+  const code = el('span', 'ex-code')
+  code.append(content)
+  row.append(el('span', 'ex-no', no), code)
+  return row
+}
+
+// エラーの行と直前の行を抜き出し、間違った所に印を付ける。波線は見えない同じ文字で位置をそろえる
+function excerpt(view: ProblemView): HTMLElement {
+  const box = el('div', 'excerpt')
+  const { previous, line } = view
+  const range = line.range === '' ? ' ' : line.range
+  if (previous) box.append(codeLine(String(previous.no), previous.text, 'ex-line ex-dim'))
+
+  const target = document.createDocumentFragment()
+  target.append(line.before, el('span', 'ex-hl', range), line.after)
+  box.append(codeLine(String(line.no), target))
+
+  const under = document.createDocumentFragment()
+  const ghost = el('span', 'ex-ghost', line.before)
+  ghost.setAttribute('aria-hidden', 'true')
+  under.append(ghost, el('span', 'ex-under', range))
+  box.append(codeLine('', under))
+  return box
+}
+
+function card(item: ProblemItem, lines: readonly string[], hooks: ProblemPanelHooks): HTMLElement {
+  const view = problemView(item, lines)
+  const li = el('li', `problem ${view.severity}`)
+
+  const head = el('div', 'problem-head')
+  const badge = el('button', 'problem-code', view.code)
+  badge.type = 'button'
+  badge.title = 'この位置へ移る'
+  badge.addEventListener('click', () => hooks.jump(item))
+  head.append(badge, el('strong', 'problem-title', view.title), el('span', 'problem-where', view.where))
+  li.append(head, excerpt(view))
+
+  if (view.hint) {
+    const help = el('div', 'problem-help')
+    help.append(el('span', 'problem-help-tag', '直し方'), el('span', 'problem-help-text', view.hint))
+    li.append(help)
+  }
+  return li
+}
+
+// 問題の一覧。問題がないときは隠す
+export function renderProblems(
+  list: HTMLElement,
+  items: readonly ProblemItem[],
+  lines: readonly string[],
+  hooks: ProblemPanelHooks,
+): void {
+  list.hidden = items.length === 0
+  list.replaceChildren(...items.map(item => card(item, lines, hooks)))
+}

@@ -4,6 +4,8 @@ import type { ProblemItem, ProblemView } from './problemView'
 export interface ProblemPanelHooks {
   // カードのバッジを押したとき、その位置へ移る
   readonly jump: (item: ProblemItem) => void
+  // 「この警告を表示しない」を押したとき（dismissable なカードだけにボタンが付く）
+  readonly dismiss?: (item: ProblemItem) => void
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -50,6 +52,14 @@ export function buildProblemCard(item: ProblemItem, lines: readonly string[], ho
   badge.title = 'この位置へ移る'
   badge.addEventListener('click', () => hooks.jump(item))
   head.append(badge, el('strong', 'problem-title', view.title), el('span', 'problem-where', view.where))
+  if (item.dismissable && hooks.dismiss) {
+    const dismiss = hooks.dismiss
+    const button = el('button', 'problem-dismiss', 'この警告を表示しない')
+    button.type = 'button'
+    button.title = '設定で、いつでも元に戻せます'
+    button.addEventListener('click', () => dismiss(item))
+    head.append(button)
+  }
   li.append(head)
   if (view.hasSource) li.append(excerpt(view))
 

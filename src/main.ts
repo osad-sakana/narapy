@@ -36,6 +36,8 @@ import { loadAutoFormatOn, saveAutoFormatOn } from './format/autoFormatPreferenc
 import { initMissingCallLint } from './lint/controller'
 import { initDiagnose } from './lint/diagnoseController'
 import { initProblemPanel } from './problems/index'
+import type { ProblemItem } from './problems/problemView'
+import { loadMissingCallOn, saveMissingCallOn } from './lint/missingCallPreference'
 import { initSyntaxHighlight } from './syntaxChips/controller'
 import { initHamburgerMenu } from './menu/ui'
 import { applyProjectSwitch, type ApplyProjectSwitchDeps } from './project/applyProjectSwitch'
@@ -253,15 +255,34 @@ const autoFormatToggle = document.getElementById('autoFormatToggle') as HTMLInpu
 autoFormatToggle.checked = loadAutoFormatOn()
 autoFormatToggle.addEventListener('change', () => saveAutoFormatOn(autoFormatToggle.checked))
 
-// () の付け忘れ警告。講師モード中は出さない
+// 実行ログ上の問題カード。入力中の診断（赤）と () の付け忘れ（黄）をまとめて出す
+let diagnoseItems: readonly ProblemItem[] = []
+let missingCallItems: readonly ProblemItem[] = []
+const renderProblemCards = initProblemPanel(editor, () => {
+  // 「この警告を表示しない」。チェックボックスを外すのと同じ（いつでも元に戻せる）
+  missingCallToggle.checked = false
+  missingCallToggle.dispatchEvent(new Event('change'))
+})
+const renderAllProblems = (): void => renderProblemCards([...diagnoseItems, ...missingCallItems])
+
+// () の付け忘れ警告。講師モード中・チェックを外している間は出さない
+const missingCallToggle = document.getElementById('missingCallToggle') as HTMLInputElement
+missingCallToggle.checked = loadMissingCallOn()
+missingCallToggle.addEventListener('change', () => {
+  saveMissingCallOn(missingCallToggle.checked)
+  missingCallLint.onSuppressedChanged()
+})
 const missingCallLint = initMissingCallLint({
   editor,
   getEditorPath: () => fileSwitcher.getEditorPath(),
-  isSuppressed: () => instructorController.isOn(),
+  isSuppressed: () => instructorController.isOn() || !missingCallToggle.checked,
+  onProblems: items => {
+    missingCallItems = items
+    renderAllProblems()
+  },
 })
 
 // 入力中の構文エラー・未定義の名前の波線。講師モード中は出さない
-const renderProblemCards = initProblemPanel(editor)
 const RUN_BLOCKED_REASON = 'エラーが残っているため実行できません。実行ログの上のカードを見て直してください'
 // runner は diagnose より後に作るので、作成後に差し替える
 let setRunBlocked: (reason: string | null) => void = () => {}
@@ -270,7 +291,8 @@ const diagnose = initDiagnose({
   getEditorPath: () => fileSwitcher.getEditorPath(),
   isSuppressed: () => instructorController.isOn(),
   onProblems: items => {
-    renderProblemCards(items)
+    diagnoseItems = items
+    renderAllProblems()
     // 赤い問題（文法エラー・未定義の名前）が残っている間は実行ボタンを無効にする
     setRunBlocked(items.some(item => item.severity === 'error') ? RUN_BLOCKED_REASON : null)
   },

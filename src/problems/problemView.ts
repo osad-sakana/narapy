@@ -15,6 +15,8 @@ export interface ProblemItem {
   readonly endCol: number
   // false なら「N列」を出さない（実行時エラーは列が分からない）
   readonly columnKnown?: boolean
+  // true なら、カードに「この警告を表示しない」ボタンを付ける
+  readonly dismissable?: boolean
 }
 
 export interface ProblemView {

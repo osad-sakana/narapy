@@ -1,4 +1,4 @@
-import ast as _ast, json as _json, re as _re
+import ast as _ast, builtins as _builtins, json as _json, re as _re
 
 # 名前の下線を引く位置を求める。名前の一致ではなく、スコープに沿って解決した結果で決める。
 #   mutable: 書き換えられる値（そのスコープで 2 回以上束縛される変数・引数・フィールド）→ 点線
@@ -68,6 +68,7 @@ class _NarapyAnalysis:
         self.instance_of = {}   # (スコープ, 名前) -> ClassDef（1 回だけ Class() で作った変数）
         self.receivers = {}     # 関数のスコープ -> (受け手の名前, ClassDef)
         self.pending_instances = []  # (スコープ, 変数名, クラス名)
+        self.star_import = False
         self.visit(tree, self.module, None)
         self.settle()
 
@@ -135,7 +136,9 @@ class _NarapyAnalysis:
 
     def visit_ImportFrom(self, node, scope, cls):
         for alias in node.names:
-            if alias.name != '*':
+            if alias.name == '*':
+                self.star_import = True
+            else:
                 self.bind(scope, alias.asname or alias.name, 'import')
 
     def visit_ExceptHandler(self, node, scope, cls):
@@ -310,6 +313,15 @@ def _narapy_utf16_col(line, byte_offset):
     return len(prefix.encode('utf-16-le')) // 2 + 1
 
 
+def _narapy_is_builtin_function(name):
+    # print / len / range / int など、組み込みの呼び出せるもの（例外クラスと、_ で始まる名前は除く）
+    value = getattr(_builtins, name, None)
+    # デコレータとして使う property / staticmethod / classmethod は、関数呼び出しではないので除く
+    if name.startswith('_') or name in ('property', 'staticmethod', 'classmethod') or not callable(value):
+        return False
+    return not (isinstance(value, type) and issubclass(value, BaseException))
+
+
 def _narapy_collect(tree, lines):
     analysis = _NarapyAnalysis(tree)
     marks = []
@@ -320,6 +332,10 @@ def _narapy_collect(tree, lines):
     for node, scope in analysis.uses:
         home = analysis.lookup(scope, node.id)
         kind = analysis.classify(home, node.id) if home is not None else None
+        # どこにも束縛されていない名前は、組み込み関数なら実線（import * があるときは上書きされうるので付けない）
+        if home is None and isinstance(node.ctx, _ast.Load) and not analysis.star_import \
+                and _narapy_is_builtin_function(node.id):
+            kind = 'function'
         if kind is not None:
             line = lines[node.lineno - 1]
             add(node.lineno, _narapy_utf16_col(line, node.col_offset), _narapy_utf16_col(line, node.end_col_offset), kind)

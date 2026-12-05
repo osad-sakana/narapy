@@ -7,6 +7,8 @@ import { createFormatRequester } from '../format/requester'
 import type { FormatResult } from '../format/result'
 import { createLintRequester } from '../lint/requester'
 import type { LintResult } from '../lint/result'
+import { createDiagnoseRequester } from '../lint/diagnoseRequester'
+import type { DiagnoseResult } from '../lint/diagnoseResult'
 import { createNameMarksRequester } from '../names/requester'
 import type { NameMarksResult } from '../names/result'
 
@@ -18,6 +20,8 @@ type WorkerOut =
   | { type: 'lint_error'; id: number }
   | { type: 'names_done'; id: number; result: unknown }
   | { type: 'names_error'; id: number }
+  | { type: 'diagnosed'; id: number; result: unknown }
+  | { type: 'diagnose_error'; id: number }
 
 type PendingEntry = {
   resolve: (items: monaco.languages.CompletionItem[]) => void
@@ -169,6 +173,15 @@ const lintRequester = createLintRequester({
   maxChars: CODE_MAX_CHARS,
 })
 
+// 入力中の構文チェックも別管理。compile と ast だけなので短い時間で返る
+const DIAGNOSE_TIMEOUT_MS = 5_000
+const diagnoseRequester = createDiagnoseRequester({
+  nextId: () => ++nextId,
+  post: (message) => getOrCreateWorker().postMessage(message),
+  timeoutMs: DIAGNOSE_TIMEOUT_MS,
+  maxChars: CODE_MAX_CHARS,
+})
+
 // 名前の下線のための解決も別管理。lint と同じく ast.parse だけなので短い時間で返る
 const NAMES_TIMEOUT_MS = 5_000
 const nameMarksRequester = createNameMarksRequester({
@@ -193,6 +206,7 @@ function handleWorkerFailure(): void {
   for (const [id] of queries) settleQuery(id, null)
   formatRequester.failAll()
   lintRequester.failAll()
+  diagnoseRequester.failAll()
   nameMarksRequester.failAll()
   worker?.terminate()
   worker = null
@@ -219,6 +233,7 @@ function getOrCreateWorker(): Worker {
     }
     if (formatRequester.handle(msg)) return
     if (lintRequester.handle(msg)) return
+    if (diagnoseRequester.handle(msg)) return
     if (nameMarksRequester.handle(msg)) return
     const entry = pending.get(msg.id)
     if (!entry) return
@@ -264,6 +279,10 @@ export function requestFormat(code: string): Promise<FormatResult> {
 
 export function requestLint(code: string): Promise<LintResult> {
   return lintRequester.request(code)
+}
+
+export function requestDiagnose(code: string): Promise<DiagnoseResult> {
+  return diagnoseRequester.request(code)
 }
 
 export function requestNameMarks(code: string): Promise<NameMarksResult> {

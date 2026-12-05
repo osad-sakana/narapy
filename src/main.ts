@@ -33,6 +33,7 @@ import { createFileSwitcher } from './editor/fileSwitcher'
 import { initTheme } from './theme/index'
 import { initFormatController } from './format/controller'
 import { initMissingCallLint } from './lint/controller'
+import { initDiagnose } from './lint/diagnoseController'
 import { initSyntaxHighlight } from './syntaxChips/controller'
 import { initHamburgerMenu } from './menu/ui'
 import { applyProjectSwitch, type ApplyProjectSwitchDeps } from './project/applyProjectSwitch'
@@ -252,6 +253,13 @@ const missingCallLint = initMissingCallLint({
   isSuppressed: () => instructorController.isOn(),
 })
 
+// 入力中の構文エラー・未定義の名前の波線。講師モード中は出さない
+const diagnose = initDiagnose({
+  editor,
+  getEditorPath: () => fileSwitcher.getEditorPath(),
+  isSuppressed: () => instructorController.isOn(),
+})
+
 const runner = initRunner(
   editor,
   () => {
@@ -298,6 +306,7 @@ instructorController.setStateChangeListener(() => {
   syncInstructorMenuItem(instructorController.isOn())
   instructorBaselineButton.sync()
   missingCallLint.onSuppressedChanged()
+  diagnose.onSuppressedChanged()
   syntaxHighlight.refresh()
 })
 

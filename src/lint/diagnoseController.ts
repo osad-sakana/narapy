@@ -1,0 +1,110 @@
+import * as monaco from 'monaco-editor'
+import type { EditorInstance } from '../editor/index'
+import { requestDiagnose } from '../editor/completion'
+import { decideLintApply } from './decide'
+import { toDiagnoseMarkers } from './diagnoseMarkers'
+
+const MARKER_OWNER = 'narapy.diagnose'
+// 入力の途中（書きかけの括弧など）で赤く点滅しないよう、入力が止まってから検査する
+const DEBOUNCE_MS = 700
+// 補完 Worker の起動（Pyodide の読み込み）を待つ間は timeout / unavailable になるので、
+// 内容が変わっていなければ間隔をあけて検査し直す
+const RETRY_MS = 2000
+const MAX_RETRIES = 6
+
+export interface DiagnoseDeps {
+  readonly editor: EditorInstance
+  readonly getEditorPath: () => string
+  // 講師モードなど、診断を出さない状態か
+  readonly isSuppressed: () => boolean
+}
+
+export interface DiagnoseController {
+  // 講師モードの切替時に呼ぶ。ON なら全ファイルの波線を消し、OFF なら検査し直す
+  onSuppressedChanged: () => void
+}
+
+// 入力中の構文エラー・未定義の名前などを、実行せずに波線で知らせる
+export function initDiagnose({ editor, getEditorPath, isSuppressed }: DiagnoseDeps): DiagnoseController {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let retries = 0
+
+  const clearMarkers = (model: monaco.editor.ITextModel): void => {
+    monaco.editor.setModelMarkers(model, MARKER_OWNER, [])
+  }
+
+  const check = async (): Promise<void> => {
+    const model = editor.getModel()
+    if (!model) return
+    if (isSuppressed() || !getEditorPath().endsWith('.py')) {
+      clearMarkers(model)
+      return
+    }
+
+    const sentVersion = model.getVersionId()
+    const result = await requestDiagnose(model.getValue())
+    if (result.status === 'superseded') return
+
+    const decision = decideLintApply({
+      sameModel: editor.getModel() === model,
+      sentVersion,
+      currentVersion: model.getVersionId(),
+      suppressed: isSuppressed(),
+      isPython: getEditorPath().endsWith('.py'),
+    })
+    if (decision === 'stale') return
+    if (decision === 'clear' || result.status !== 'ok') {
+      clearMarkers(model)
+      if (decision === 'apply' && (result.status === 'timeout' || result.status === 'unavailable') && retries < MAX_RETRIES) {
+        retries += 1
+        arm(RETRY_MS)
+      }
+      return
+    }
+    monaco.editor.setModelMarkers(
+      model,
+      MARKER_OWNER,
+      toDiagnoseMarkers(result.diagnostics, {
+        error: monaco.MarkerSeverity.Error,
+        warning: monaco.MarkerSeverity.Warning,
+      }),
+    )
+  }
+
+  const arm = (delayMs: number): void => {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      void check()
+    }, delayMs)
+  }
+
+  const runNow = (): void => {
+    if (timer) clearTimeout(timer)
+    timer = null
+    void check()
+  }
+
+  editor.onDidChangeModelContent(() => {
+    retries = 0
+    arm(DEBOUNCE_MS)
+  })
+  editor.onDidChangeModel(() => {
+    retries = 0
+    runNow()
+  })
+  runNow()
+
+  return {
+    onSuppressedChanged() {
+      if (isSuppressed()) {
+        if (timer) clearTimeout(timer)
+        timer = null
+        monaco.editor.getModels().forEach(clearMarkers)
+      } else {
+        retries = 0
+        runNow()
+      }
+    },
+  }
+}

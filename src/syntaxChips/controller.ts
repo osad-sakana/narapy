@@ -57,12 +57,13 @@ export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppres
     const source = model.getValue()
     const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
     chipDecorations.set(
-      avoidLabelOverlap(source, syntaxChips(source), fontSize).map(({ line, startColumn, endColumn, kind, label }) => {
+      avoidLabelOverlap(source, syntaxChips(source), fontSize).map(({ line, startColumn, endColumn, kind, label, join }) => {
         const index = labelIndex.get(label)
         const labelClass = index === undefined ? '' : ` narapy-lb narapy-lb-${index}`
+        const joinClass = join === undefined ? '' : ` narapy-chip-join-${join}`
         return {
           range: new monaco.Range(line, startColumn, line, endColumn),
-          options: { inlineClassName: `narapy-chip narapy-chip-${kind}${labelClass}` },
+          options: { inlineClassName: `narapy-chip narapy-chip-${kind}${labelClass}${joinClass}` },
         }
       }),
     )

@@ -13,6 +13,7 @@ interface Span {
   readonly start: number
   readonly end: number
   readonly mark: Mark
+  readonly join?: 'start' | 'end'
 }
 
 type Family = 'if' | 'for' | 'while' | 'try' | 'match' | 'other'
@@ -218,6 +219,20 @@ function operatorSpan(ctx: LineContext, index: number): Span | null {
   return mark === undefined ? null : span(token, mark)
 }
 
+const EMPTY_PAIRS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' }
+
+/** 間に何もない () [] {} は、かっこ 2 つを 1 つの帯に見せる（Monaco は文字ごとに描くので、2 つのチップに join の印を付ける） */
+function emptyBracketSpans(tokens: readonly Token[], index: number): Span[] | null {
+  const open = tokens[index]
+  const close = tokens[index + 1]
+  if (close === undefined || close.type !== 'op' || EMPTY_PAIRS[open.text] !== close.text) return null
+  if (close.start !== open.end) return null
+  return [
+    { ...span(open, CONTEXT_MARKS.bracket), join: 'start' },
+    { ...span(close, CONTEXT_MARKS.bracket), join: 'end' },
+  ]
+}
+
 function lineSpans(ctx: LineContext): Span[] {
   const state: LineState = { pendingIn: new Set(), seenFor: new Set(), skip: -1 }
   const spans: Span[] = []
@@ -227,6 +242,12 @@ function lineSpans(ctx: LineContext): Span[] {
       const found = wordSpan(ctx, state, index)
       if (found !== null) spans.push(found)
     } else if (token.type === 'op') {
+      const empty = emptyBracketSpans(ctx.tokens, index)
+      if (empty !== null) {
+        spans.push(...empty)
+        state.skip = index + 1
+        return
+      }
       const found = operatorSpan(ctx, index)
       if (found !== null) spans.push(found)
     }
@@ -285,6 +306,7 @@ function toChip(starts: readonly number[], found: Span): Chip | null {
     endColumn: found.end - starts[line] + 1,
     kind: found.mark.kind,
     label: found.mark.label,
+    ...(found.join === undefined ? {} : { join: found.join }),
   }
 }
 

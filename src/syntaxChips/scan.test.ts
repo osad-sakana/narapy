@@ -238,3 +238,23 @@ describe('位置', () => {
     expect(labeled('x = 1 \\\n  if a else 2')).toEqual(['==代入', 'if=なら', 'else=でなければ'])
   })
 })
+
+describe('空のかっこ', () => {
+  const joins = (source: string): Array<string | undefined> => syntaxChips(source).map((chip) => chip.join)
+
+  it('隣り合う () [] {} は 2 つのチップに join の印を付けて 1 つの帯に見せる', () => {
+    expect(all('f()')).toEqual(['(:bracket', '):bracket'])
+    expect(joins('f()')).toEqual(['start', 'end'])
+    expect(joins('x = []')).toEqual([undefined, 'start', 'end'])
+    expect(joins('d = {}')).toEqual([undefined, 'start', 'end'])
+  })
+
+  it('間に文字があるかっこは join しない', () => {
+    expect(joins('f(a)')).toEqual([undefined, undefined])
+    expect(joins('f( )')).toEqual([undefined, undefined])
+  })
+
+  it('異なる種類のかっこは join しない', () => {
+    expect(joins('f(]')).toEqual([undefined, undefined])
+  })
+})

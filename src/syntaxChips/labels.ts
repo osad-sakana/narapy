@@ -14,6 +14,8 @@ export interface Chip {
   readonly kind: ChipKind
   /** チップの上に常に出す日本語。かっこなど、出さないものは空文字 */
   readonly label: string
+  /** 空の () [] {} のように、隣のチップと 1 つの帯に見せるときの、左側（start）か右側（end） */
+  readonly join?: 'start' | 'end'
 }
 
 export interface Mark {

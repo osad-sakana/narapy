@@ -25,6 +25,11 @@ export interface Mark {
 
 const mark = (kind: ChipKind, label: string): Mark => ({ kind, label })
 
+/** 値として使う関数呼び出し。型が分かるときだけ (型) を付ける */
+export function callValueMark(type: string | null): Mark {
+  return mark('function', type === null ? '戻り値を得る' : `戻り値を得る(${type})`)
+}
+
 /** 書き方によらず、語だけで決まるもの */
 export const WORD_MARKS: Readonly<Record<string, Mark>> = {
   global: mark('var', 'グローバル変数を使う'),
@@ -90,6 +95,7 @@ export const CONTEXT_MARKS = {
   assign: mark('assign', '代入'),
   argument: mark('assign', '引数に指定'),
   default: mark('assign', 'なければこの値'),
+  callStatement: mark('function', '関数を実行'),
   bracket: mark('bracket', ''),
 } as const satisfies Record<string, Mark>
 
@@ -117,7 +123,7 @@ export const OPERATOR_MARKS: Readonly<Record<string, Mark>> = {
   '>': mark('compare', '超'),
   '>=': mark('compare', '以上'),
   '//': mark('arith', '切り捨て割り算'),
-  '%': mark('arith', '余り'),
+  '%': mark('arith', '割った余り'),
   '**': mark('arith', 'べき乗'),
   '&': mark('arith', 'ビット積'),
   '|': mark('arith', 'ビット和'),
@@ -134,6 +140,7 @@ export const CHIP_LABELS: readonly string[] = [
       ...Object.values(WORD_MARKS),
       ...Object.values(CONTEXT_MARKS),
       ...Object.values(OPERATOR_MARKS),
+      callValueMark(null),
     ]
       .map((entry) => entry.label)
       .filter((label) => label !== ''),

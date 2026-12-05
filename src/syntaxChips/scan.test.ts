@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { syntaxChips } from './scan'
+import { syntaxChips as scanChips, type Chip } from './scan'
+
+/** 呼び出しのチップは「関数の呼び出し」の describe で確かめる。ほかのテストでは除く */
+const isCall = (chip: Chip): boolean => chip.label === '関数を実行' || chip.label.startsWith('戻り値を得る')
+const syntaxChips = (source: string): Chip[] => scanChips(source).filter((chip) => !isCall(chip))
 
 /** チップごとに「文字=ラベル」の形にする（ラベルなしのチップは除く） */
 function labeled(source: string): string[] {
@@ -162,7 +166,7 @@ describe('例外・インポート・流れ', () => {
 
 describe('演算子', () => {
   it('// % ** とビット演算', () => {
-    expect(labeled('a // b % c ** d')).toEqual(['//=切り捨て割り算', '%=余り', '**=べき乗'])
+    expect(labeled('a // b % c ** d')).toEqual(['//=切り捨て割り算', '%=割った余り', '**=べき乗'])
     expect(labeled('a & b | c ^ d << e >> f')).toEqual([
       '&=ビット積', '|=ビット和', '^=XOR', '<<=左シフト', '>>=右シフト',
     ])
@@ -256,5 +260,36 @@ describe('空のかっこ', () => {
 
   it('異なる種類のかっこは join しない', () => {
     expect(joins('f(]')).toEqual([undefined, undefined])
+  })
+})
+
+describe('関数の呼び出し', () => {
+  const calls = (source: string): string[] => {
+    const lines = source.split('\n')
+    return scanChips(source).filter(isCall).map((c) => `${lines[c.line - 1].slice(c.startColumn - 1, c.endColumn - 1)}=${c.label}`)
+  }
+
+  it('単独の呼び出しは「関数を実行」', () => {
+    expect(calls('def f():\n    pass\nf()')).toEqual(['f=関数を実行'])
+  })
+  it('値として使うと「戻り値を得る」。分かる型だけ付ける', () => {
+    expect(calls('x = foo()')).toEqual(['foo=戻り値を得る'])
+    expect(calls('x = len(a)')).toEqual(['len=戻り値を得る(int)'])
+    expect(calls('def f() -> int:\n    return 1\nx = f()')).toEqual(['f=戻り値を得る(int)'])
+    expect(calls('def g():\n    return 1\nx = g()')).toEqual(['g=戻り値を得る'])
+  })
+  it('入れ子の呼び出しは外が実行、内が戻り値', () => {
+    expect(calls('print(len(a))')).toEqual(['print=関数を実行', 'len=戻り値を得る(int)'])
+  })
+  it('def・メソッド・クラスは対象外', () => {
+    expect(calls('def f():\n    pass')).toEqual([])
+    expect(calls('s.upper()')).toEqual([])
+    expect(calls('class A:\n    pass\nx = A()')).toEqual([])
+  })
+})
+
+describe('演算子', () => {
+  it('% は「割った余り」', () => {
+    expect(labeled('x = a % 2')).toContain('%=割った余り')
   })
 })

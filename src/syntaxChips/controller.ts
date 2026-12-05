@@ -10,6 +10,8 @@ import { CHIP_LABELS, syntaxChips } from './scan'
 const DEBOUNCE_MS = 120
 // 巨大なファイルでは付けない（補完・lint と同じ上限）
 const MAX_CHARS = 200_000
+// ラベルごとの CSS の上限（型つきのラベルが際限なく増えないように）
+const MAX_LABELS = 300
 
 export interface SyntaxHighlightDeps {
   readonly editor: EditorInstance
@@ -21,12 +23,21 @@ export interface SyntaxHighlightDeps {
 }
 
 /** ラベルごとに、チップの上へ日本語を出す CSS（疑似要素）を作る */
-function injectLabelStyles(): ReadonlyMap<string, number> {
+function injectLabelStyles(): (label: string) => number | undefined {
   const style = document.createElement('style')
-  const labels = CHIP_LABELS.map((label, i) => `.narapy-lb-${i}::before { content: "${label}"; }`)
-  style.textContent = labels.join('\n')
+  const indexes = new Map(CHIP_LABELS.map((label, i) => [label, i] as const))
+  const rule = (label: string, i: number): string => `.narapy-lb-${i}::before { content: "${label}"; }`
+  style.textContent = CHIP_LABELS.map((label, i) => rule(label, i)).join('\n')
   document.head.append(style)
-  return new Map(CHIP_LABELS.map((label, i) => [label, i] as const))
+  // 戻り値の型つきのラベルなど、使われて初めて分かるものは、そのとき CSS を足す
+  return (label) => {
+    const known = indexes.get(label)
+    if (known !== undefined || indexes.size >= MAX_LABELS || /["\\\n]/.test(label)) return known
+    const i = indexes.size
+    indexes.set(label, i)
+    style.append(rule(label, i) + '\n')
+    return i
+  }
 }
 
 /**
@@ -34,7 +45,7 @@ function injectLabelStyles(): ReadonlyMap<string, number> {
  * 名前には下線を引く。チェックボックスで切り替え、状態は覚える（既定はオン）。
  */
 export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppressed }: SyntaxHighlightDeps): { refresh: () => void } {
-  const labelIndex = injectLabelStyles()
+  const labelIndexOf = injectLabelStyles()
   const chipDecorations = editor.createDecorationsCollection()
   let on = loadHighlightOn()
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -58,7 +69,7 @@ export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppres
     const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
     chipDecorations.set(
       avoidLabelOverlap(source, syntaxChips(source), fontSize).map(({ line, startColumn, endColumn, kind, label, join }) => {
-        const index = labelIndex.get(label)
+        const index = labelIndexOf(label)
         const labelClass = index === undefined ? '' : ` narapy-lb narapy-lb-${index}`
         const joinClass = join === undefined ? '' : ` narapy-chip-join-${join}`
         return {

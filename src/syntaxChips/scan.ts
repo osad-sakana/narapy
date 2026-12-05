@@ -1,4 +1,5 @@
 import { CONTEXT_MARKS, OPERATOR_MARKS, WORD_MARKS, type Chip, type Mark } from './labels'
+import { callMark, collectDeclarations } from './calls'
 import { tokenize, type LogicalLine, type Token } from './tokenize'
 
 export type { Chip, ChipKind } from './labels'
@@ -29,6 +30,7 @@ interface LineContext {
   readonly head: number
   readonly headWord: string
   readonly receivers: ReadonlySet<string>
+  readonly declared: ReturnType<typeof collectDeclarations>
   readonly sibling: Block | undefined
   readonly parent: Block | undefined
 }
@@ -241,6 +243,10 @@ function lineSpans(ctx: LineContext): Span[] {
     if (token.type === 'word') {
       const found = wordSpan(ctx, state, index)
       if (found !== null) spans.push(found)
+      else {
+        const call = callMark(ctx.tokens, index, ctx.declared)
+        if (call !== null) spans.push(span(token, call))
+      }
     } else if (token.type === 'op') {
       const empty = emptyBracketSpans(ctx.tokens, index)
       if (empty !== null) {
@@ -315,12 +321,14 @@ export function syntaxChips(source: string): Chip[] {
   const blocks: Block[] = []
   let receivers: ReadonlySet<string> = new Set()
   const chips: Chip[] = []
-  for (const line of tokenize(source)) {
+  const logicalLines = tokenize(source)
+  const declared = collectDeclarations(logicalLines)
+  for (const line of logicalLines) {
     const { sibling, parent } = enterBlock(blocks, line.indent)
     const head = headOf(line.tokens)
     receivers = receiversOf(line, receivers)
     const ctx: LineContext = {
-      tokens: line.tokens, head, headWord: textOf(line.tokens, head) ?? '', receivers, sibling, parent,
+      tokens: line.tokens, head, headWord: textOf(line.tokens, head) ?? '', receivers, declared, sibling, parent,
     }
     for (const found of lineSpans(ctx)) {
       const chip = toChip(starts, found)

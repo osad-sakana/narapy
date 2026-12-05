@@ -32,10 +32,10 @@ function marks(source: string): string[] {
 
 describe('書き換えられる値（点線）', () => {
   it('2 回以上代入した変数。宣言も使用もすべて', () => {
-    expect(marks('x = 1\nx = 2\nprint(x)')).toEqual(['1:x=m', '2:x=m', '3:x=m'])
+    expect(marks('x = 1\nx = 2\nshow(x)')).toEqual(['1:x=m', '2:x=m', '3:x=m'])
   })
   it('1 回だけ代入した変数には付けない', () => {
-    expect(marks('x = 1\nprint(x)')).toEqual([])
+    expect(marks('x = 1\nshow(x)')).toEqual([])
   })
   it('+= は再代入', () => {
     expect(marks('n = 0\nn += 1')).toEqual(['1:n=m', '2:n=m'])
@@ -44,7 +44,7 @@ describe('書き換えられる値（点線）', () => {
     expect(marks('if (n := 1) and (n := 2):\n    pass')).toEqual(['1:n=m', '1:n=m'])
   })
   it('for の変数は 1 回の束縛。別の代入が加わると付く', () => {
-    expect(marks('for i in xs:\n    print(i)')).toEqual([])
+    expect(marks('for i in xs:\n    show(i)')).toEqual([])
     expect(marks('i = 0\nfor i in xs:\n    pass')).toEqual(['1:i=m', '2:i=m'])
   })
   it('引数は、本体で再代入されたときだけ', () => {
@@ -56,7 +56,7 @@ describe('書き換えられる値（点線）', () => {
     expect(marks(source)).toEqual(['1:f=f', '2:x=m', '3:x=m', '4:g=f'])
   })
   it('global で書き換える名前は、モジュール側の宣言と使用にも付く', () => {
-    const source = 'count = 0\ndef inc():\n    global count\n    count += 1\nprint(count)'
+    const source = 'count = 0\ndef inc():\n    global count\n    count += 1\nshow(count)'
     expect(marks(source)).toEqual(['1:count=m', '2:inc=f', '4:count=m', '5:count=m'])
   })
   it('nonlocal', () => {
@@ -86,8 +86,21 @@ describe('関数（実線）', () => {
     expect(marks('def f():\n    pass\nf = 1')).toEqual([])
     expect(marks('def f():\n    pass\ndef f():\n    pass')).toEqual([])
   })
-  it('組み込み関数・クラス・import した名前には付けない', () => {
-    expect(marks('import os\nclass A: pass\nprint(os, A)')).toEqual([])
+  it('クラス・import した名前には付けない', () => {
+    expect(marks('import os\nclass A: pass\nx = [os, A]')).toEqual([])
+  })
+  it('組み込み関数は実線', () => {
+    expect(marks('print(len(xs))')).toEqual(['1:print=f', '1:len=f'])
+    expect(marks('for i in range(3):\n    n = int(input())')).toEqual(['1:range=f', '2:int=f', '2:input=f'])
+  })
+  it('自分で定義・代入した名前が組み込みと同じなら、組み込みとしては扱わない', () => {
+    expect(marks('print = 1\nshow(2)')).toEqual([])
+    expect(marks('def sum(a):\n    return a\nsum(1)')).toEqual(['1:sum=f', '3:sum=f'])
+  })
+  it('例外クラス・未定義の名前・import * があるときは付けない', () => {
+    expect(marks('raise ValueError("x")')).toEqual([])
+    expect(marks('foo(1)')).toEqual([])
+    expect(marks('from m import *\nprint(1)')).toEqual([])
   })
   it('日本語の名前・文字列のあとでも列がずれない', () => {
     expect(marks('名前 = "あ"; x = 1\nx = 2')).toEqual(['1:x=m', '2:x=m'])
@@ -113,7 +126,7 @@ describe('クラスのフィールドとメソッド', () => {
     ])
   })
   it('インスタンスを 1 つの変数に入れたときは、その変数からも引く', () => {
-    expect(marks(`${klass}\np = P()\np.move()\nprint(p.x)`)).toEqual([
+    expect(marks(`${klass}\np = P()\np.move()\nshow(p.x)`)).toEqual([
       '2:__init__=f', '3:x=m', '5:move=f', '6:x=m', '7:hello=f', '8:hello=f', '11:move=f', '12:x=m',
     ])
   })

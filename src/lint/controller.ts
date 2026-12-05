@@ -4,6 +4,8 @@ import { requestLint } from '../editor/completion'
 import { decideLintApply } from './decide'
 import { toMarkers } from './markers'
 import { toLogLine, type MissingCallWarning } from './result'
+import { toMissingCallProblems } from './missingCallProblems'
+import type { ProblemItem } from '../problems/problemView'
 
 const MARKER_OWNER = 'narapy.missingCall'
 // 入力のたびに解析しないよう、入力が止まってから検査する
@@ -18,6 +20,8 @@ export interface MissingCallLintDeps {
   readonly getEditorPath: () => string
   // 講師モードなど、警告を出さない状態か
   readonly isSuppressed: () => boolean
+  // 実行ログ上の問題カード（黄色の警告）を更新する。空配列なら警告なし
+  readonly onProblems?: (items: readonly ProblemItem[]) => void
 }
 
 export interface MissingCallLint {
@@ -33,13 +37,14 @@ interface Cache {
   readonly warnings: readonly MissingCallWarning[]
 }
 
-export function initMissingCallLint({ editor, getEditorPath, isSuppressed }: MissingCallLintDeps): MissingCallLint {
+export function initMissingCallLint({ editor, getEditorPath, isSuppressed, onProblems }: MissingCallLintDeps): MissingCallLint {
   let timer: ReturnType<typeof setTimeout> | null = null
   let cache: Cache | null = null
   let retries = 0
 
   const clearMarkers = (model: monaco.editor.ITextModel): void => {
     monaco.editor.setModelMarkers(model, MARKER_OWNER, [])
+    onProblems?.([])
   }
 
   const check = async (): Promise<void> => {
@@ -74,6 +79,7 @@ export function initMissingCallLint({ editor, getEditorPath, isSuppressed }: Mis
     }
     cache = { model, version: sentVersion, warnings: result.warnings }
     monaco.editor.setModelMarkers(model, MARKER_OWNER, toMarkers(result.warnings, monaco.MarkerSeverity.Warning))
+    onProblems?.(toMissingCallProblems(result.warnings))
   }
 
   const arm = (delayMs: number): void => {
@@ -107,6 +113,7 @@ export function initMissingCallLint({ editor, getEditorPath, isSuppressed }: Mis
         timer = null
         cache = null
         monaco.editor.getModels().forEach(clearMarkers)
+        onProblems?.([])
       } else {
         retries = 0
         runNow()

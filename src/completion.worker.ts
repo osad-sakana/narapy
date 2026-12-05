@@ -3,6 +3,7 @@
 import { PYODIDE_CDN, PYODIDE_MJS_HASH, verifiedImport } from './lib/pyodideLoader'
 import completionHelperSource from './completion_helper.py?raw'
 import missingCallSource from './lint/missingCall.py?raw'
+import diagnoseSource from './lint/diagnose.py?raw'
 import nameMarksSource from './names/nameMarks.py?raw'
 import { parseCompletionItems, type CompletionWorkerOut } from './editor/completionMeta'
 import { memoizeRetryable } from './lib/memoizeRetryable'
@@ -16,7 +17,8 @@ type FormatMessage = { type: 'format'; id: number; code: string }
 type PreloadMessage = { type: 'preload'; code: string; line: number }
 type LintMessage = { type: 'lint'; id: number; code: string }
 type NamesMessage = { type: 'names'; id: number; code: string }
-type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | PreloadMessage
+type DiagnoseMessage = { type: 'diagnose'; id: number; code: string }
+type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | DiagnoseMessage | PreloadMessage
 
 // 呼び出す Python 関数名は固定の対応表から選ぶ（メッセージ由来の文字列を実行に使わない）
 const PY_FUNCTIONS: Record<RequestType, string> = {
@@ -33,6 +35,8 @@ type OutMessage =
   | { type: 'lint_error'; id: number }
   | { type: 'names_done'; id: number; result: unknown }
   | { type: 'names_error'; id: number }
+  | { type: 'diagnosed'; id: number; result: unknown }
+  | { type: 'diagnose_error'; id: number }
 
 interface LoadPackageOptions {
   messageCallback?: (msg: string) => void
@@ -104,6 +108,7 @@ async function init(): Promise<void> {
   py.runPython(completionHelperSource)
   py.runPython(missingCallSource)
   py.runPython(nameMarksSource)
+  py.runPython(diagnoseSource)
 
   pyodide = py
   self.postMessage({ type: 'ready' } satisfies OutMessage)
@@ -227,6 +232,24 @@ async function handleNames({ id, code }: NamesMessage): Promise<void> {
   }
 }
 
+function isDiagnoseMessage(msg: InMessage): msg is DiagnoseMessage {
+  return msg.type === 'diagnose' && isValidId(msg.id) && typeof msg.code === 'string'
+}
+
+// 入力中の構文チェック。compile / symtable / ast だけで、コードは実行しない
+async function handleDiagnose({ id, code }: DiagnoseMessage): Promise<void> {
+  try {
+    await getInit()
+    if (!pyodide) throw new Error('pyodide not ready')
+    pyodide.globals.set('_diagnose_src', code)
+    const raw = pyodide.runPython('_narapy_diagnose(_diagnose_src)')
+    const result: unknown = typeof raw === 'string' ? JSON.parse(raw) : null
+    self.postMessage({ type: 'diagnosed', id, result } satisfies OutMessage)
+  } catch {
+    self.postMessage({ type: 'diagnose_error', id } satisfies OutMessage)
+  }
+}
+
 function postFailure(type: RequestType, id: number): void {
   const out: OutMessage =
     type === 'complete' ? { type: 'complete_error', id } : { type: 'query_result', id, value: null }
@@ -248,6 +271,10 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
   }
   if (isNamesMessage(msg)) {
     await handleNames(msg)
+    return
+  }
+  if (isDiagnoseMessage(msg)) {
+    await handleDiagnose(msg)
     return
   }
   if (isPreloadMessage(msg)) {

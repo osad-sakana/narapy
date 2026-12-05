@@ -1,4 +1,5 @@
 import { CONTEXT_MARKS, OPERATOR_MARKS, WORD_MARKS, type Chip, type Mark } from './labels'
+import { callMark, collectDeclarations } from './calls'
 import { tokenize, type LogicalLine, type Token } from './tokenize'
 
 export type { Chip, ChipKind } from './labels'
@@ -13,6 +14,8 @@ interface Span {
   readonly start: number
   readonly end: number
   readonly mark: Mark
+  readonly join?: 'start' | 'end'
+  readonly note?: true
 }
 
 type Family = 'if' | 'for' | 'while' | 'try' | 'match' | 'other'
@@ -28,6 +31,7 @@ interface LineContext {
   readonly head: number
   readonly headWord: string
   readonly receivers: ReadonlySet<string>
+  readonly declared: ReturnType<typeof collectDeclarations>
   readonly sibling: Block | undefined
   readonly parent: Block | undefined
 }
@@ -218,6 +222,20 @@ function operatorSpan(ctx: LineContext, index: number): Span | null {
   return mark === undefined ? null : span(token, mark)
 }
 
+const EMPTY_PAIRS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' }
+
+/** 間に何もない () [] {} は、かっこ 2 つを 1 つの帯に見せる（Monaco は文字ごとに描くので、2 つのチップに join の印を付ける） */
+function emptyBracketSpans(tokens: readonly Token[], index: number): Span[] | null {
+  const open = tokens[index]
+  const close = tokens[index + 1]
+  if (close === undefined || close.type !== 'op' || EMPTY_PAIRS[open.text] !== close.text) return null
+  if (close.start !== open.end) return null
+  return [
+    { ...span(open, CONTEXT_MARKS.bracket), join: 'start' },
+    { ...span(close, CONTEXT_MARKS.bracket), join: 'end' },
+  ]
+}
+
 function lineSpans(ctx: LineContext): Span[] {
   const state: LineState = { pendingIn: new Set(), seenFor: new Set(), skip: -1 }
   const spans: Span[] = []
@@ -226,7 +244,17 @@ function lineSpans(ctx: LineContext): Span[] {
     if (token.type === 'word') {
       const found = wordSpan(ctx, state, index)
       if (found !== null) spans.push(found)
+      else {
+        const call = callMark(ctx.tokens, index, ctx.declared)
+        if (call !== null) spans.push({ ...span(token, call), note: true })
+      }
     } else if (token.type === 'op') {
+      const empty = emptyBracketSpans(ctx.tokens, index)
+      if (empty !== null) {
+        spans.push(...empty)
+        state.skip = index + 1
+        return
+      }
       const found = operatorSpan(ctx, index)
       if (found !== null) spans.push(found)
     }
@@ -285,6 +313,8 @@ function toChip(starts: readonly number[], found: Span): Chip | null {
     endColumn: found.end - starts[line] + 1,
     kind: found.mark.kind,
     label: found.mark.label,
+    ...(found.join === undefined ? {} : { join: found.join }),
+    ...(found.note === undefined ? {} : { note: true as const }),
   }
 }
 
@@ -293,12 +323,14 @@ export function syntaxChips(source: string): Chip[] {
   const blocks: Block[] = []
   let receivers: ReadonlySet<string> = new Set()
   const chips: Chip[] = []
-  for (const line of tokenize(source)) {
+  const logicalLines = tokenize(source)
+  const declared = collectDeclarations(logicalLines)
+  for (const line of logicalLines) {
     const { sibling, parent } = enterBlock(blocks, line.indent)
     const head = headOf(line.tokens)
     receivers = receiversOf(line, receivers)
     const ctx: LineContext = {
-      tokens: line.tokens, head, headWord: textOf(line.tokens, head) ?? '', receivers, sibling, parent,
+      tokens: line.tokens, head, headWord: textOf(line.tokens, head) ?? '', receivers, declared, sibling, parent,
     }
     for (const found of lineSpans(ctx)) {
       const chip = toChip(starts, found)

@@ -1,7 +1,7 @@
 import { KeyMod, KeyCode } from 'monaco-editor'
 import { initLayout } from './layout/index'
 import { initRunner } from './runner/index'
-import { clearLog, appendLog } from './runner/log'
+import { clearLog, appendLog, setJumpToLineHook } from './runner/log'
 import { createEditor, createEditorModelHost, getValue } from './editor/index'
 import { createFileOpener, createModelRegistry } from './editor/modelRegistry'
 import { initFontSizeControls } from './editor/fontSize'
@@ -32,7 +32,12 @@ import { markProjectFromSharedLink, setCurrentProjectIdProvider } from './pygame
 import { createFileSwitcher } from './editor/fileSwitcher'
 import { initTheme } from './theme/index'
 import { initFormatController } from './format/controller'
+import { loadAutoFormatOn, saveAutoFormatOn } from './format/autoFormatPreference'
 import { initMissingCallLint } from './lint/controller'
+import { initDiagnose } from './lint/diagnoseController'
+import { initProblemPanel } from './problems/index'
+import type { ProblemItem } from './problems/problemView'
+import { loadMissingCallOn, saveMissingCallOn } from './lint/missingCallPreference'
 import { initSyntaxHighlight } from './syntaxChips/controller'
 import { initHamburgerMenu } from './menu/ui'
 import { applyProjectSwitch, type ApplyProjectSwitchDeps } from './project/applyProjectSwitch'
@@ -141,10 +146,10 @@ editor.onDidChangeModelContent(() => {
 // --- キーボードショートカット ---
 editor.addCommand(
   KeyMod.CtrlCmd | KeyCode.Enter,
-  () => document.getElementById('runBtn')?.click(),
+  () => runner.triggerRun(),
 )
 
-initFormatController({
+const formatController = initFormatController({
   editor,
   button: document.getElementById('formatBtn') as HTMLButtonElement,
   getEditorPath: () => fileSwitcher.getEditorPath(),
@@ -245,11 +250,52 @@ const syntaxHighlight = initSyntaxHighlight({
   isSuppressed: () => instructorController.isOn(),
 })
 
-// () の付け忘れ警告。講師モード中は出さない
+// 実行時に自動で整形するか（既定はオフ。設定はブラウザに保存する）
+const autoFormatToggle = document.getElementById('autoFormatToggle') as HTMLInputElement
+autoFormatToggle.checked = loadAutoFormatOn()
+autoFormatToggle.addEventListener('change', () => saveAutoFormatOn(autoFormatToggle.checked))
+
+// 実行ログ上の問題カード。入力中の診断（赤）と () の付け忘れ（黄）をまとめて出す
+let diagnoseItems: readonly ProblemItem[] = []
+let missingCallItems: readonly ProblemItem[] = []
+const renderProblemCards = initProblemPanel(editor, () => {
+  // 「この警告を表示しない」。チェックボックスを外すのと同じ（いつでも元に戻せる）
+  missingCallToggle.checked = false
+  missingCallToggle.dispatchEvent(new Event('change'))
+})
+const renderAllProblems = (): void => renderProblemCards([...diagnoseItems, ...missingCallItems])
+
+// () の付け忘れ警告。講師モード中・チェックを外している間は出さない
+const missingCallToggle = document.getElementById('missingCallToggle') as HTMLInputElement
+missingCallToggle.checked = loadMissingCallOn()
+missingCallToggle.addEventListener('change', () => {
+  saveMissingCallOn(missingCallToggle.checked)
+  missingCallLint.onSuppressedChanged()
+})
 const missingCallLint = initMissingCallLint({
   editor,
   getEditorPath: () => fileSwitcher.getEditorPath(),
+  isSuppressed: () => instructorController.isOn() || !missingCallToggle.checked,
+  onProblems: items => {
+    missingCallItems = items
+    renderAllProblems()
+  },
+})
+
+// 入力中の構文エラー・未定義の名前の波線。講師モード中は出さない
+const RUN_BLOCKED_REASON = 'エラーが残っているため実行できません。実行ログの上のカードを見て直してください'
+// runner は diagnose より後に作るので、作成後に差し替える
+let setRunBlocked: (reason: string | null) => void = () => {}
+const diagnose = initDiagnose({
+  editor,
+  getEditorPath: () => fileSwitcher.getEditorPath(),
   isSuppressed: () => instructorController.isOn(),
+  onProblems: items => {
+    diagnoseItems = items
+    renderAllProblems()
+    // 赤い問題（文法エラー・未定義の名前）が残っている間は実行ボタンを無効にする
+    setRunBlocked(items.some(item => item.severity === 'error') ? RUN_BLOCKED_REASON : null)
+  },
 })
 
 const runner = initRunner(
@@ -264,7 +310,12 @@ const runner = initRunner(
   (json) => exerciseController.onGradeResult(json),
   layout.ensureLogPanelVisible,
   () => missingCallLint.getRunWarnings(),
+  () => diagnose.getBlockingProblems(),
+  async () => {
+    if (autoFormatToggle.checked) await formatController.formatQuietly()
+  },
 )
+setRunBlocked = runner.setRunBlocked
 
 gradeBtn.addEventListener('click', () => {
   const testCode = exerciseController.getTestCode()
@@ -278,9 +329,6 @@ gradeBtn.addEventListener('click', () => {
   const code = entryFile?.content.kind === 'text' ? entryFile.content.data : ''
   runner.runGradeMode(code, testCode, entryPath)
 })
-
-const stepRunBtn = document.getElementById('stepRunBtn') as HTMLButtonElement
-stepRunBtn.addEventListener('click', () => runner.runTraceMode())
 
 const outputLog = document.getElementById('outputLog') as HTMLElement
 const fontControls = initFontSizeControls(
@@ -298,6 +346,7 @@ instructorController.setStateChangeListener(() => {
   syncInstructorMenuItem(instructorController.isOn())
   instructorBaselineButton.sync()
   missingCallLint.onSuppressedChanged()
+  diagnose.onSuppressedChanged()
   syntaxHighlight.refresh()
 })
 
@@ -407,3 +456,10 @@ initAbout()
 initHamburgerMenu([
   createInstructorMenuAction(instructorController),
 ])
+
+// 実行ログのエラーカードのバッジを押すと、エディタのその行へ移る
+setJumpToLineHook(line => {
+  editor.setPosition({ lineNumber: line, column: 1 })
+  editor.revealLineInCenterIfOutsideViewport(line)
+  editor.focus()
+})

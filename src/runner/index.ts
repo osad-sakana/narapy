@@ -7,7 +7,10 @@ import { showFigureModal } from './figureModal'
 import { showTurtleModal } from './turtleModal'
 import type { InputPromptHandle } from './inputPrompt'
 import { handleInputRequest, type InputRequestDeps } from './inputRequest'
-import { RUN_STYLE, STOP_STYLE } from './buttonStyles'
+import { RUN_MODE_BTN_STYLE, RUN_STYLE, STOP_MODE_BTN_STYLE, STOP_STYLE } from './buttonStyles'
+import { RUN_MODES, loadRunMode, saveRunMode } from './runMode'
+import type { RunMode } from './runMode'
+import { initRunModeMenu } from './runModeMenu'
 import { setRunStatus, type RunStatus } from './runStatus'
 import { routeRun } from '../pygame/detect'
 import { showPygameModal } from '../pygame/pygameModal'
@@ -30,6 +33,8 @@ export interface RunnerHandle {
   // ステップ実行トレースを開始する（src/stepper/controller.ts から呼ばれる）。
   // 実行中は何もしない（通常実行中にステップ実行を割り込ませない）。
   runTraceMode: () => void
+  // 実行ボタンを押したのと同じ動作（実行中なら停止）。キーボードショートカット用
+  triggerRun: () => void
   // 演習の採点を開始する（src/exercise/controller.ts から呼ばれる、issue #65）。
   // 通常実行と同じタイムアウト・停止ボタンの仕組みをそのまま利用する。
   // code はエディタの表示中ファイルではなく、演習が採点対象と定めたファイルの内容を
@@ -38,6 +43,9 @@ export interface RunnerHandle {
   runGradeMode: (code: string, testCode: string, entryPath: string) => void
   // 実行中か。実行中のプロジェクト切替を止める判定に使う(issue #86)
   isRunning: () => boolean
+  // 直すまで実行できないエラーがあるとき、理由（ボタンの説明に出す）を渡して実行・ステップ実行を無効にする。
+  // null で解除。実行中は停止ボタンを使えるよう無効にしない
+  setRunBlocked: (reason: string | null) => void
 }
 
 export function initRunner(
@@ -52,10 +60,15 @@ export function initRunner(
   ensureLogVisible: () => void = () => {},
   // 実行ログに出す警告（() の付け忘れなど）。採点は entryPath のファイルが対象で行番号が合わないため出さない
   getRunWarnings: () => readonly string[] = () => [],
+  // 実行・ステップ実行の前に呼ぶ。文法エラーなど直すまで実行できない問題があれば、その件数ぶん返す
+  findBlockingProblems: () => Promise<readonly unknown[]> = () => Promise.resolve([]),
+  // 実行・ステップ実行の最初に呼ぶ（自動整形など）。終わってからエラー検査と実行に進む
+  beforeRun: () => Promise<void> = () => Promise.resolve(),
 ): RunnerHandle {
   const runBtn     = document.getElementById('runBtn')     as HTMLButtonElement
   const copyLogBtn = document.getElementById('copyLogBtn') as HTMLButtonElement
-  const stepRunBtn = document.getElementById('stepRunBtn') as HTMLButtonElement | null
+  const runModeBtn = document.getElementById('runModeBtn') as HTMLButtonElement
+  const runModeMenuEl = document.getElementById('runModeMenu') as HTMLElement
   const gradeBtn   = document.getElementById('gradeBtn')   as HTMLButtonElement | null
 
   let worker  = createWorker()
@@ -96,18 +109,46 @@ export function initRunner(
     if (state) {
       runGeneration++
       runBtn.className = STOP_STYLE
+      runModeBtn.className = STOP_MODE_BTN_STYLE
       setIconLabel(runBtn, 'stop', '停止')
       armExecutionTimeout()
     } else {
       runBtn.className = RUN_STYLE
-      setIconLabel(runBtn, 'play', '実行')
+      runModeBtn.className = RUN_MODE_BTN_STYLE
+      renderRunLabel()
       clearExecutionTimeout()
     }
-    // 実行中はステップ実行・採点の開始を割り込ませない（通常実行中に重ねて走らせると
+    // 実行中は採点の開始を割り込ませない（通常実行中に重ねて走らせると
     // Worker への postMessage が競合するため）
-    if (stepRunBtn) stepRunBtn.disabled = state
     if (gradeBtn) gradeBtn.disabled = state
+    refreshRunButtons()
     setRunStatus(state ? 'running' : outcome)
+  }
+
+  // 実行ボタンは「実行」「ステップ実行」の 2 種類を ▾ で切り替える。選んだ種類は次回も使う
+  let runMode: RunMode = loadRunMode()
+  const runModeMenu = initRunModeMenu({ toggleBtn: runModeBtn, menu: runModeMenuEl }, mode => {
+    runMode = mode
+    saveRunMode(mode)
+    runModeMenu.setMode(mode)
+    if (!running) renderRunLabel()
+    refreshRunButtons()
+  })
+  runModeMenu.setMode(runMode)
+
+  function renderRunLabel(): void {
+    setIconLabel(runBtn, RUN_MODES[runMode].icon, RUN_MODES[runMode].label)
+  }
+
+  // 実行ボタンの有効/無効は、実行中・Pygame 表示中・エラーで止めている状態から決める
+  let blockedReason: string | null = null
+  function refreshRunButtons(): void {
+    const blocked = !running && blockedReason !== null
+    runBtn.disabled = pygameOpen || blocked
+    runBtn.title = running ? '' : blocked ? (blockedReason ?? '') : RUN_MODES[runMode].title
+    // 実行中・Pygame 表示中に種類を変えても次の実行まで効かないので、切り替えられないようにする
+    runModeBtn.disabled = running || pygameOpen
+    if (running || pygameOpen) runModeMenu.close()
   }
 
   // Worker を終了して再生成する（メモリ枯渇・タイムアウト・フォールバック用）
@@ -234,7 +275,7 @@ export function initRunner(
         } else {
           const translated = translatePythonError(msg.payload)
           if (translated) {
-            appendErrorBlock({ ...translated, raw: msg.payload })
+            appendErrorBlock({ ...translated, raw: msg.payload }, lastRunLines)
           } else {
             appendLog(`[エラー] ${msg.payload}`, 'error')
           }
@@ -274,16 +315,19 @@ export function initRunner(
       onOpen: () => {
         pygameOpen = true
         editor.updateOptions({ readOnly: true })
-        runBtn.disabled = true
+        refreshRunButtons()
       },
       onClose: () => {
         pygameOpen = false
         editor.updateOptions({ readOnly: false })
-        runBtn.disabled = false
+        refreshRunButtons()
         editor.focus()
       },
     })
   }
+
+  // エラーカードに抜粋を出すため、直近に実行したコードの行を覚えておく
+  let lastRunLines: readonly string[] = []
 
   function startRun(mode: 'normal' | 'trace' | 'grade' = 'normal', gradeCode?: string, testCode?: string, entryPath?: string): void {
     if (running || pygameOpen || pygameConfirming) return
@@ -302,6 +346,7 @@ export function initRunner(
       return
     }
 
+    lastRunLines = code.split('\n')
     const project = getRunFiles()
     const route = routeRun(mode, code, testCode, project.files)
     if (route.kind === 'pygame') {
@@ -329,13 +374,37 @@ export function initRunner(
     worker.postMessage({ type: 'run', code, files, directories, mode, testCode, entryPath } satisfies RunPayload)
   }
 
-  runBtn.addEventListener('click', () => {
+  // 直すまで実行できないエラーがあるときは実行せず、カードを見るよう案内する
+  let checking = false
+  function startChecked(mode: 'normal' | 'trace'): void {
+    if (running || pygameOpen || pygameConfirming || checking) return
+    checking = true
+    beforeRun()
+      .catch(() => undefined)
+      .then(() => findBlockingProblems())
+      .catch(() => [])
+      .then(problems => {
+        if (problems.length === 0) {
+          startRun(mode)
+          return
+        }
+        // 入力直後で診断の反映が間に合わなかった場合。検査し直した結果でカードとボタンは更新済み
+        ensureLogVisible()
+      })
+      .finally(() => { checking = false })
+  }
+
+  // ボタンとショートカット共通。ボタンが無効のまま（入力直後で診断の反映待ち）でも、ショートカットは
+  // 検査し直した結果で実行できるようにするため、ボタンの click を経由せずここを呼ぶ
+  function triggerRun(): void {
     if (running) {
       stopExecution()
       return
     }
-    startRun()
-  })
+    startChecked(runMode)
+  }
+
+  runBtn.addEventListener('click', triggerRun)
 
   copyLogBtn.addEventListener('click', async () => {
     const text = getLogText()
@@ -350,9 +419,18 @@ export function initRunner(
     }, 1500)
   })
 
+  // 保存されていた種類をボタンの表示に反映する
+  renderRunLabel()
+  refreshRunButtons()
+
   return {
-    runTraceMode: () => startRun('trace'),
+    runTraceMode: () => startChecked('trace'),
+    triggerRun,
     runGradeMode: (code, testCode, entryPath) => startRun('grade', code, testCode, entryPath),
+    setRunBlocked: (reason) => {
+      blockedReason = reason
+      refreshRunButtons()
+    },
     isRunning: () => running,
   }
 }

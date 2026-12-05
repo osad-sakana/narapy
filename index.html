@@ -148,12 +148,6 @@
           <span id="runStatusDot" class="w-1.5 h-1.5 rounded-full bg-muted shrink-0"></span>
           <span id="runStatusLabel">待機中</span>
         </div>
-        <button
-          id="runBtn"
-          class="flex items-center gap-2 px-4 py-1.5 rounded-lg whitespace-nowrap shrink-0 text-sm font-bold transition-colors cursor-pointer border bg-accent text-accent-ink border-accent hover:bg-accent-ink hover:text-accent"
-        >
-          <i class="fa-solid fa-play" aria-hidden="true"></i> 実行
-        </button>
       </div>
     </header>
 
@@ -222,6 +216,20 @@
                   <input id="syntaxHighlightToggle" type="checkbox" class="accent-accent cursor-pointer" />
                   構文をハイライト
                 </label>
+                <label
+                  class="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer shrink-0 whitespace-nowrap"
+                  title="実行するとき、コードを PEP8 に沿って自動で整形する"
+                >
+                  <input id="autoFormatToggle" type="checkbox" class="accent-accent cursor-pointer" />
+                  整形を自動化
+                </label>
+                <label
+                  class="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer shrink-0 whitespace-nowrap"
+                  title="関数を「()」なしで書いたときの警告（波線・カード）を出す"
+                >
+                  <input id="missingCallToggle" type="checkbox" class="accent-accent cursor-pointer" checked />
+                  「()」の警告
+                </label>
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <!-- 講師モードON時のみ表示（src/instructor/ui.ts が hidden ⇄ flex を切替） -->
@@ -254,13 +262,38 @@
                   aria-label="PEP8 に沿ってコードを整形する"
                   class="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-line bg-hover text-ink text-[11px] font-medium transition-colors cursor-pointer hover:bg-line shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-default"
                 ><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> 整形</button>
-                <button
-                  id="stepRunBtn"
-                  type="button"
-                  title="1行ずつ実行して変数の変化を確認する"
-                  aria-label="1行ずつ実行して変数の変化を確認する"
-                  class="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-accent/40 bg-accent/15 text-accent text-[11px] font-medium transition-colors cursor-pointer hover:bg-accent/25 shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-default"
-                ><i class="fa-solid fa-shoe-prints" aria-hidden="true"></i> ステップ実行</button>
+                <!-- 実行ボタン（本体 + ▾）。▾ から「実行」「ステップ実行」を切り替える（src/runner/runModeMenu.ts） -->
+                <div id="runSplit" class="relative flex items-stretch shrink-0">
+                  <button
+                    id="runBtn"
+                    type="button"
+                    class="flex items-center whitespace-nowrap shrink-0 text-[11px] font-bold transition-colors cursor-pointer border disabled:opacity-50 disabled:cursor-not-allowed gap-1.5 pl-3 pr-2.5 py-1 rounded-l-md bg-accent text-accent-ink border-accent enabled:hover:bg-accent-ink enabled:hover:text-accent"
+                  ><i class="fa-solid fa-play" aria-hidden="true"></i> 実行</button>
+                  <button
+                    id="runModeBtn"
+                    type="button"
+                    title="実行の種類を選ぶ"
+                    aria-label="実行の種類を選ぶ"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    class="flex items-center whitespace-nowrap shrink-0 text-[11px] font-bold transition-colors cursor-pointer border disabled:opacity-50 disabled:cursor-not-allowed px-1.5 py-1 rounded-r-md border-l-0 bg-accent text-accent-ink border-accent enabled:hover:bg-accent-ink enabled:hover:text-accent"
+                  ><svg class="w-3 h-3" aria-hidden="true" focusable="false" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><polyline points="6 9 12 15 18 9"/></svg></button>
+                  <div
+                    id="runModeMenu"
+                    role="menu"
+                    hidden
+                    class="absolute right-0 top-full mt-1 z-50 min-w-[13rem] rounded-md border border-line bg-panel shadow-lg py-1"
+                  >
+                    <button type="button" role="menuitemradio" aria-checked="true" data-run-mode="normal" class="flex w-full items-start gap-2 px-3 py-1.5 text-left text-xs text-ink hover:bg-hover cursor-pointer">
+                      <i data-run-mode-check class="fa-solid fa-check mt-0.5 w-3 text-accent" aria-hidden="true"></i>
+                      <span><span class="block font-medium"><i class="fa-solid fa-play" aria-hidden="true"></i> 実行</span><span class="block text-[11px] text-muted">コードを最後まで実行します</span></span>
+                    </button>
+                    <button type="button" role="menuitemradio" aria-checked="false" data-run-mode="trace" class="flex w-full items-start gap-2 px-3 py-1.5 text-left text-xs text-ink hover:bg-hover cursor-pointer">
+                      <i data-run-mode-check class="fa-solid fa-check mt-0.5 w-3 text-accent invisible" aria-hidden="true"></i>
+                      <span><span class="block font-medium"><i class="fa-solid fa-shoe-prints" aria-hidden="true"></i> ステップ実行</span><span class="block text-[11px] text-muted">1行ずつ実行して変数の変化を確認します</span></span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
             <!-- 演習(.exercise)の問題文パネル（src/exercise/problemPanel.ts が開閉・内容表示を制御、issue #65） -->
@@ -300,6 +333,8 @@
                 コピー
               </button>
             </div>
+            <!-- 入力中の問題カード（問題がないときは隠れる） -->
+            <ul id="problems" hidden class="shrink-0 max-h-[60%] overflow-auto border-b border-line"></ul>
             <div
               id="outputLog"
               class="flex-1 overflow-y-auto p-4 font-mono text-sm text-code bg-panel leading-relaxed"

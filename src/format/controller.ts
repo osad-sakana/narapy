@@ -21,7 +21,12 @@ function report(result: FormatResult): void {
   if (text) appendLog(text, result.status === 'unchanged' ? 'info' : 'warn')
 }
 
-export function initFormatController({ editor, button, getEditorPath }: FormatControllerDeps): void {
+export interface FormatController {
+  // 実行前の自動整形用。結果の通知（整形済み・失敗など）はログに出さず、終わるまで待つ
+  formatQuietly: () => Promise<void>
+}
+
+export function initFormatController({ editor, button, getEditorPath }: FormatControllerDeps): FormatController {
   let busy = false
 
   const setBusy = (value: boolean): void => {
@@ -31,7 +36,7 @@ export function initFormatController({ editor, button, getEditorPath }: FormatCo
     else setIconLabel(button, 'wand-magic-sparkles', LABEL)
   }
 
-  const format = async (): Promise<void> => {
+  const format = async (quiet = false): Promise<void> => {
     const model = editor.getModel()
     const path = getEditorPath()
     if (busy || !model || editor.getOption(monacoEditor.EditorOption.readOnly) || !path.endsWith('.py')) return
@@ -42,7 +47,7 @@ export function initFormatController({ editor, button, getEditorPath }: FormatCo
     try {
       const result = await requestFormat(before)
       if (result.status !== 'ok') {
-        report(result)
+        if (!quiet) report(result)
         return
       }
       const decision = decideApply({
@@ -54,8 +59,8 @@ export function initFormatController({ editor, button, getEditorPath }: FormatCo
         before,
         after: result.code,
       })
-      if (decision === 'unchanged') report({ status: 'unchanged' })
-      if (decision === 'stale') appendLog('整形: 編集またはファイル切替のため中止しました。もう一度お試しください', 'info')
+      if (decision === 'unchanged' && !quiet) report({ status: 'unchanged' })
+      if (decision === 'stale' && !quiet) appendLog('整形: 編集またはファイル切替のため中止しました。もう一度お試しください', 'info')
       if (decision !== 'apply') return
 
       const edit = computeMinimalEdit(before, result.code)
@@ -81,4 +86,6 @@ export function initFormatController({ editor, button, getEditorPath }: FormatCo
 
   button.addEventListener('click', () => { void format() })
   editor.addCommand(KeyMod.Shift | KeyMod.Alt | KeyCode.KeyF, () => { void format() })
+
+  return { formatQuietly: () => format(true) }
 }

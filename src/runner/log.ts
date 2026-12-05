@@ -1,5 +1,6 @@
 import { buildErrorIssueUrl } from './issueReport'
-import { setIconLabel } from '../ui/icon'
+import { buildProblemCard } from '../problems/problemPanel'
+import type { ProblemItem } from '../problems/problemView'
 
 export type LogKind = 'output' | 'result' | 'error' | 'info' | 'warn'
 
@@ -49,6 +50,7 @@ export interface ErrorBlock {
   raw: string
   matched?: boolean
   rawMessage?: string
+  reason?: string
 }
 
 // ルール未ヒットのエラーに「未対応」バッジ・英語原文・GitHub起票リンクを添える。
@@ -86,35 +88,39 @@ function buildUnmatchedFooter(block: ErrorBlock): HTMLElement {
   return footer
 }
 
-export function appendErrorBlock(block: ErrorBlock): void {
+// 実行時エラーの行は列が分からないので、字下げを除いた行全体を印の範囲にする
+function wholeLineRange(text: string): { col: number; endCol: number } {
+  const col = text.length - text.trimStart().length + 1
+  return { col, endCol: Math.max(col + 1, text.trimEnd().length + 1) }
+}
+
+function toProblemItem(block: ErrorBlock, lines: readonly string[]): ProblemItem {
+  const line = block.line ?? 0
+  const range = wholeLineRange(lines[line - 1] ?? '')
+  return {
+    severity: 'error',
+    code: block.errorType,
+    title: block.description,
+    reason: block.reason,
+    hint: block.hint?.split('\n').join(' '),
+    line,
+    endLine: line,
+    columnKnown: false,
+    ...range,
+  }
+}
+
+// lines は実行したコードの行。渡すと、エラーの行を抜粋して印を付ける
+export function appendErrorBlock(block: ErrorBlock, lines: readonly string[] = []): void {
   const log = getOutputLog()
   removePlaceholder(log)
 
   const wrapper = document.createElement('div')
-  wrapper.className = 'mt-1 mb-1 border-l-2 border-danger/60 pl-3 space-y-0.5'
-
-  // ヘッドライン: エラー種類 + 行番号
-  const headline = document.createElement('div')
-  const lineLabel = block.line !== null ? ` — ${block.line}行目` : ''
-  headline.textContent = `[エラー] ${block.errorType}${lineLabel}`
-  headline.className = 'text-danger font-bold text-xs'
-  wrapper.appendChild(headline)
-
-  // 日本語説明
-  const desc = document.createElement('div')
-  desc.textContent = block.description
-  desc.className = 'text-danger text-sm'
-  wrapper.appendChild(desc)
-
-  // ヒント（任意）
-  if (block.hint) {
-    for (const hintLine of block.hint.split('\n')) {
-      const hintEl = document.createElement('div')
-      setIconLabel(hintEl, 'lightbulb', hintLine)
-      hintEl.className = 'text-warn text-xs flex items-baseline gap-1.5'
-      wrapper.appendChild(hintEl)
-    }
-  }
+  wrapper.className = 'mt-1 mb-1 space-y-0.5'
+  const card = buildProblemCard(toProblemItem(block, lines), lines, { jump: jumpToLine })
+  // 抜粋の下の波線は位置合わせ用の見えない文字を含むので、コピーするログからは外す
+  card.querySelector<HTMLElement>('.ex-underline')?.setAttribute('data-log-exclude', 'true')
+  wrapper.appendChild(card)
 
   // stderr は行単位で渡ってくるため、例外のトレースバックでない単なる文字列出力にまで
   // 「未対応」バッジと起票リンクが付くのを避ける
@@ -138,6 +144,17 @@ export function appendErrorBlock(block: ErrorBlock): void {
 
   log.appendChild(wrapper)
   log.scrollTop = log.scrollHeight
+}
+
+// バッジを押したときにエディタの該当行へ移るフック（log.ts は editor を知らないので main から渡す）
+let jumpHook: ((line: number) => void) | null = null
+
+export function setJumpToLineHook(hook: ((line: number) => void) | null): void {
+  jumpHook = hook
+}
+
+function jumpToLine(item: ProblemItem): void {
+  if (item.line > 0) jumpHook?.(item.line)
 }
 
 // ログを消す直前に呼ぶフック。開いたままの input() 入力欄を閉じるために使う

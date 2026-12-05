@@ -25,7 +25,7 @@ function makeModel(value: string): FakeModel {
   return m
 }
 
-function setup(opts: { path?: string; suppressed?: boolean } = {}) {
+function setup(opts: { path?: string; suppressed?: boolean; onProblems?: (items: readonly unknown[]) => void } = {}) {
   const model = makeModel('print')
   const state = { model: model as FakeModel | null, path: opts.path ?? 'main.py', suppressed: opts.suppressed ?? false }
   let onContent: () => void = () => {}
@@ -39,6 +39,7 @@ function setup(opts: { path?: string; suppressed?: boolean } = {}) {
     editor: editor as never,
     getEditorPath: () => state.path,
     isSuppressed: () => state.suppressed,
+    onProblems: opts.onProblems,
   })
   return { lint, state, model, fireContent: () => onContent(), fireModel: () => onModel() }
 }
@@ -55,6 +56,16 @@ describe('initMissingCallLint', () => {
     models.length = 0
   })
   afterEach(() => vi.useRealTimers())
+
+  it('警告は問題カード用にも渡し、波線を消すときは空で渡す', async () => {
+    const onProblems = vi.fn()
+    const { state, lint } = setup({ onProblems })
+    await flush()
+    expect(onProblems).toHaveBeenLastCalledWith([expect.objectContaining({ severity: 'warning', code: '呼び出し', dismissable: true })])
+    state.suppressed = true
+    lint.onSuppressedChanged()
+    expect(onProblems).toHaveBeenLastCalledWith([])
+  })
 
   it('初期化時に検査して黄色の波線（Warning）を付ける', async () => {
     const { model } = setup()

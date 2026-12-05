@@ -19,7 +19,7 @@ export const CHIP_RECIPES: Readonly<Record<ChipKind, ChipRecipe>> = {
   assign: ['codeBuiltin'],
   bracket: ['muted', 70, 'ink'],
   error: ['danger'],
-  module: ['codeKeyword', 60, 'codeBuiltin'],
+  module: ['codeKeyword', 40, 'codeBuiltin'],
   flow: ['codeNumber', 40, 'danger'],
   arith: ['ink', 40, 'accent'],
 }

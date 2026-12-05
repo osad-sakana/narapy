@@ -238,10 +238,11 @@ initIndentVizPanel(editor, () => fileSwitcher.getEditorPath())
 
 
 // 構文のハイライト（チップ・日本語ラベル・名前の下線）。チェックボックスで切り替える
-initSyntaxHighlight({
+const syntaxHighlight = initSyntaxHighlight({
   editor,
   checkbox: document.getElementById('syntaxHighlightToggle') as HTMLInputElement,
   getEditorPath: () => fileSwitcher.getEditorPath(),
+  isSuppressed: () => instructorController.isOn(),
 })
 
 // () の付け忘れ警告。講師モード中は出さない
@@ -297,6 +298,7 @@ instructorController.setStateChangeListener(() => {
   syncInstructorMenuItem(instructorController.isOn())
   instructorBaselineButton.sync()
   missingCallLint.onSuppressedChanged()
+  syntaxHighlight.refresh()
 })
 
 // --- プロジェクトバー (issue #86) ---

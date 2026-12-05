@@ -57,5 +57,8 @@ describe('CSS', () => {
   it('src/style.css の種類ごとの色が、レシピと一致する（ずれたらここで落ちる）', () => {
     const css = readFileSync(new URL('../style.css', import.meta.url), 'utf-8')
     for (const line of chipKindStyles().split('\n')) expect(css).toContain(line)
+    // 文字・下地の混ぜる割合も、コントラストのテストと同じ値で描かれている
+    expect(css).toContain(`var(--chip) ${TEXT_CHIP_SHARE}%, var(--color-ink)`)
+    expect(css).toContain(`var(--chip) ${FILL_CHIP_SHARE}%, var(--color-editor)`)
   })
 })

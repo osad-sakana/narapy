@@ -357,6 +357,6 @@
 .narapy-chip-assign { --chip: var(--color-code-builtin); }
 .narapy-chip-bracket { --chip: color-mix(in srgb, var(--color-muted) 70%, var(--color-ink)); }
 .narapy-chip-error { --chip: var(--color-danger); }
-.narapy-chip-module { --chip: color-mix(in srgb, var(--color-code-keyword) 60%, var(--color-code-builtin)); }
+.narapy-chip-module { --chip: color-mix(in srgb, var(--color-code-keyword) 40%, var(--color-code-builtin)); }
 .narapy-chip-flow { --chip: color-mix(in srgb, var(--color-code-number) 40%, var(--color-danger)); }
 .narapy-chip-arith { --chip: color-mix(in srgb, var(--color-ink) 40%, var(--color-accent)); }

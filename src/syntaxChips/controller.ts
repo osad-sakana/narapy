@@ -16,6 +16,8 @@ export interface SyntaxHighlightDeps {
   readonly checkbox: HTMLInputElement
   /** 表示中のファイルのパス。.py のときだけハイライトする */
   readonly getEditorPath: () => string
+  /** 講師モードなど、ハイライトを出さない状態か（差分の装飾と重ならないように） */
+  readonly isSuppressed: () => boolean
 }
 
 /** ラベルごとに、チップの上へ日本語を出す CSS（疑似要素）を作る */
@@ -31,13 +33,13 @@ function injectLabelStyles(): ReadonlyMap<string, number> {
  * 構文のハイライト。予約語・記号・かっこにチップ（色の下地）と日本語のラベルを付け、
  * 名前には下線を引く。チェックボックスで切り替え、状態は覚える（既定はオン）。
  */
-export function initSyntaxHighlight({ editor, checkbox, getEditorPath }: SyntaxHighlightDeps): { refresh: () => void } {
+export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppressed }: SyntaxHighlightDeps): { refresh: () => void } {
   const labelIndex = injectLabelStyles()
   const chipDecorations = editor.createDecorationsCollection()
   let on = loadHighlightOn()
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  const isActive = (): boolean => on && getEditorPath().endsWith('.py')
+  const isActive = (): boolean => on && !isSuppressed() && getEditorPath().endsWith('.py')
   const underlines = initNameUnderlines({ editor, isActive })
 
   /** ラベルを置く余白のため、ハイライト中だけ行を高くする（フォントサイズにも追従） */

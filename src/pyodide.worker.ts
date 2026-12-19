@@ -10,7 +10,7 @@ import type { PyodideInterface, PyodideModule } from './pyodide/pyodideTypes'
 
 type OutMessage =
   | { type: 'stdout' | 'error' | 'loading'; payload: string }
-  | { type: 'result'; payload: string | null }
+  | { type: 'result'; payload: null }
   | { type: 'image'; payload: string; title: string }
   | { type: 'turtle'; payload: string }
   | { type: 'trace'; payload: string }
@@ -339,7 +339,6 @@ self.onmessage = async (event: MessageEvent<RunPayload>) => {
     }
 
     let traceError: string | null = null
-    let result: unknown = null
     if (mode === 'trace') {
       const traceJson = await runTrace(pyodide, code, pristineGlobalNames)
       self.postMessage({ type: 'trace', payload: traceJson } satisfies OutMessage)
@@ -352,7 +351,7 @@ self.onmessage = async (event: MessageEvent<RunPayload>) => {
       const gradeJson = await runGrade(pyodide, code, testCode ?? '', moduleNames, entryFsPath)
       self.postMessage({ type: 'grade', payload: gradeJson } satisfies OutMessage)
     } else {
-      result = await pyodide.runPythonAsync(code)
+      await pyodide.runPythonAsync(code)
     }
 
     // matplotlib フィギュアを抽出する。トレース/採点モードでも close('all') を必ず
@@ -390,11 +389,9 @@ self.onmessage = async (event: MessageEvent<RunPayload>) => {
       return
     }
 
-    // 最後の式が None の場合は REPL 同様にエコーしない（payload: null で表示を抑制）
-    self.postMessage({
-      type: 'result',
-      payload: result === undefined || result === null ? null : String(result),
-    } satisfies OutMessage)
+    // 最後の式の値（`2 + 2` の `4` など）は REPL と違いエコーしない（issue #120）。
+    // 出力は print() のみとし、result は実行終了の合図として payload: null を送る
+    self.postMessage({ type: 'result', payload: null } satisfies OutMessage)
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err)
     self.postMessage({ type: 'error', payload: message } satisfies OutMessage)

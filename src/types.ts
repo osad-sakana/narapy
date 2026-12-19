@@ -5,7 +5,7 @@ export const MAX_INPUT_BYTES = 4092
 
 export type WorkerMessage =
   | { type: 'stdout' | 'error' | 'loading'; payload: string }
-  | { type: 'result'; payload: string | null }
+  | { type: 'result'; payload: null }
   | { type: 'image'; payload: string; title: string }
   | { type: 'turtle'; payload: string }
   | { type: 'trace'; payload: string }

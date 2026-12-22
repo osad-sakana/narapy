@@ -3,7 +3,7 @@ import { inputHint } from './hint'
 
 describe('inputHint', () => {
   it.each([
-    ['def', '関数名'],
+    ['def', 'スペースと、関数名'],
     ['def ', '関数名'],
     ['def greet', '関数名'],
     ['def greet ', '「(」で、引数を書き始める'],
@@ -14,7 +14,7 @@ describe('inputHint', () => {
     ['def greet(a) -> int', '戻り値の型（int・str など）'],
     ['def greet(a) -> int ', '「:」で、中身を書き始める'],
     ['    def greet(self', '引数の名前。なければ「)」'],
-    ['class', 'クラス名'],
+    ['class', 'スペースと、クラス名'],
     ['class Dog', 'クラス名'],
     ['class Dog ', '親クラスがあれば「(親)」、なければ「:」'],
     ['class Dog(', '親クラスの名前'],
@@ -24,7 +24,7 @@ describe('inputHint', () => {
   })
 
   it.each([
-    ['if', '条件（True か False になる式）'],
+    ['if', 'スペースと、条件（True か False になる式）'],
     ['elif ', '条件（True か False になる式）'],
     ['while ', '条件（True か False になる式）'],
     ['if x > 3 ', '条件が終わったら「:」'],
@@ -42,7 +42,7 @@ describe('inputHint', () => {
   })
 
   it.each([
-    ['for', '変数名（1つずつ入る入れ物）'],
+    ['for', 'スペースと、変数名（1つずつ入る入れ物）'],
     ['for i', '変数名（1つずつ入る入れ物）'],
     ['for i ', '「in」'],
     ['for i in ', '繰り返す対象（range(5)・リストなど）'],
@@ -53,20 +53,20 @@ describe('inputHint', () => {
   })
 
   it.each([
-    ['return', '返す値'],
+    ['return', 'スペースと、返す値'],
     ['    return ', '返す値'],
-    ['import', 'モジュール名（math など）'],
+    ['import', 'スペースと、モジュール名（math など）'],
     ['import ', 'モジュール名（math など）'],
-    ['from', 'モジュール名（math など）'],
+    ['from', 'スペースと、モジュール名（math など）'],
     ['from math ', '「import」と、使う名前'],
     ['from math import ', '使う名前（sqrt など）'],
-    ['x =', '入れる値（右側を先に計算します）'],
+    ['x =', 'スペースと、入れる値（右側を先に計算します）'],
     ['x = ', '入れる値（右側を先に計算します）'],
     ['self.count += ', '入れる値（右側を先に計算します）'],
     ['x == ', null],
     ['print(f"こんにちは、{', '文字の中に入れる式（例: {name}）'],
     ['    try', '「:」で、中身を書き始める'],
-    ['except', '例外の型（ValueError など）。なければ「:」'],
+    ['except', '「:」か、スペースと、例外の型（ValueError など）'],
     ['with ', '開くもの（例: open("a.txt")）'],
   ])('%s → %s', (line, hint) => {
     expect(inputHint(line)).toBe(hint)
@@ -105,6 +105,15 @@ describe('inputHint', () => {
     it('条件の後ろのコメントや、変数名の in には出さない', () => {
       expect(inputHint('if x # c ')).toBeNull()
       expect(inputHint('for i, in ')).toBeNull()
+    })
+
+    it('空白を打つ前は、まず「スペース」と案内する', () => {
+      expect(inputHint('with')).toBe('スペースと、開くもの（例: open("a.txt")）')
+      expect(inputHint('for i in')).toBe('スペースと、繰り返す対象（range(5)・リストなど）')
+      expect(inputHint('from math import')).toBe('スペースと、使う名前（sqrt など）')
+      expect(inputHint('def f(a) ->')).toBe('スペースと、戻り値の型（int・str など）')
+      expect(inputHint('x: int =')).toBe('スペースと、入れる値（右側を先に計算します）')
+      expect(inputHint('x ==')).toBeNull()
     })
 
     it('全角スペースは空白として扱わない', () => {

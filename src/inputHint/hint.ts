@@ -34,8 +34,27 @@ function defRules(): readonly Rule[] {
 const OPERATOR_END = '(?<!\\b(?:and|or|not|in|is|if|else)[ \\t]+)'
 const CONDITION_END = `(?!.*[:#]).*[^ \\t+\\-*/%<>=!&|(,.][ \\t]+${OPERATOR_END}$`
 
+/** 予約語や `=` のすぐ後ろは、まず半角スペース。空白を打つ前は、そう案内する */
+const spaceThen = (next: string): string => `スペースと、${next}`
+const BARE_ASSIGN = `^[ \\t]*${NAME}(?:\\.${NAME})*(?:[ \\t]*:[ \\t]*${TYPE})?[ \\t]*[+\\-*/%]?=$`
+const SPACE_RULES: readonly Rule[] = [
+  rule('^[ \\t]*def$', spaceThen('関数名')),
+  rule('^[ \\t]*class$', spaceThen('クラス名')),
+  rule('^[ \\t]*(?:if|elif|while)$', spaceThen('条件（True か False になる式）')),
+  rule('^[ \\t]*for$', spaceThen('変数名（1つずつ入る入れ物）')),
+  rule(`^[ \\t]*for[ \\t]+${FOR_VARS}[ \\t]+in$`, spaceThen('繰り返す対象（range(5)・リストなど）')),
+  rule('^[ \\t]*with$', spaceThen('開くもの（例: open("a.txt")）')),
+  rule('^[ \\t]*return$', spaceThen('返す値')),
+  rule('^[ \\t]*(?:import|from)$', spaceThen('モジュール名（math など）')),
+  rule(`^[ \\t]*from[ \\t]+${DOTTED}[ \\t]+import$`, spaceThen('使う名前（sqrt など）')),
+  rule('^[ \\t]*except$', `「:」か、${spaceThen('例外の型（ValueError など）')}`),
+  rule(`^[ \\t]*def[ \\t]+${NAME}[ \\t]*\\([^)]*\\)[ \\t]*->$`, spaceThen('戻り値の型（int・str など）')),
+  rule(BARE_ASSIGN, spaceThen('入れる値（右側を先に計算します）')),
+]
+
 const RULES: readonly Rule[] = [
   rule(`^(?:[^#"']|"[^"]*"|'[^']*')*?(?<![\\p{L}\\p{N}_])(?:[rR]?[fF]|[fF][rR])(?:"[^"]*|'[^']*)(?<!\\{)\\{[^{}"']*$`, '文字の中に入れる式（例: {name}）'),
+  ...SPACE_RULES,
   ...defRules(),
   rule(`^[ \\t]*class(?:[ \\t]+${NAME}?)?$`, 'クラス名'),
   rule(`^[ \\t]*class[ \\t]+${NAME}[ \\t]+$`, '親クラスがあれば「(親)」、なければ「:」'),

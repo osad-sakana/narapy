@@ -37,4 +37,16 @@ describe('resolveProjectFromUrl', () => {
     expect(result).toEqual({ project: dummyProject, source: 'projectUrl' })
     expect(fetchSpy).toHaveBeenCalledWith('https://example.com/p.narapy')
   })
+
+  it('name= があればサニタイズして結果に載せる', async () => {
+    vi.spyOn(decode, 'decodeCodeParam').mockReturnValue(dummyProject)
+    const result = await resolveProjectFromUrl('#code=abc&name=%20%E8%AA%B2%E9%A1%8C1%0A', '')
+    expect(result?.name).toBe('課題1')
+  })
+
+  it('name= が無い・空なら name は付かない(従来どおり)', async () => {
+    vi.spyOn(decode, 'decodeCodeParam').mockReturnValue(dummyProject)
+    expect(await resolveProjectFromUrl('#code=abc', '')).not.toHaveProperty('name')
+    expect(await resolveProjectFromUrl('#code=abc&name=%20', '')).not.toHaveProperty('name')
+  })
 })

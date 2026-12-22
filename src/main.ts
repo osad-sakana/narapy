@@ -5,6 +5,7 @@ import { clearLog, appendLog, setJumpToLineHook } from './runner/log'
 import { createEditor, createEditorModelHost, getValue } from './editor/index'
 import { createFileOpener, createModelRegistry } from './editor/modelRegistry'
 import { initFontSizeControls } from './editor/fontSize'
+import { loadWordWrapOn, saveWordWrapOn, wordWrapOption } from './editor/wordWrap'
 import { downloadNarapyProject, openNarapyFilePicker } from './fileio/index'
 import { createExplorer } from './explorer/ui'
 import { initAbout } from './about/index'
@@ -208,8 +209,8 @@ problemPanelCloseBtn.addEventListener('click', () => problemPanel.hide())
 // （既存のプロジェクトは上書きしない）。URL は読込後に消し、リロードで重複して増えないようにする。
 try {
   await applyUrlLoad({
-    createProject: ({ project, source }) => {
-      createProject(SHARED_PROJECT_TITLE, {
+    createProject: ({ project, source, name }) => {
+      createProject(name ?? SHARED_PROJECT_TITLE, {
         files: project.files,
         directories: project.directories,
         activeFile: project.activeFile,
@@ -254,6 +255,14 @@ const syntaxHighlight = initSyntaxHighlight({
 const autoFormatToggle = document.getElementById('autoFormatToggle') as HTMLInputElement
 autoFormatToggle.checked = loadAutoFormatOn()
 autoFormatToggle.addEventListener('change', () => saveAutoFormatOn(autoFormatToggle.checked))
+
+// 長い行を折り返すか（既定はオフ。設定はブラウザに保存する）
+const wordWrapToggle = document.getElementById('wordWrapToggle') as HTMLInputElement
+wordWrapToggle.checked = loadWordWrapOn()
+wordWrapToggle.addEventListener('change', () => {
+  saveWordWrapOn(wordWrapToggle.checked)
+  editor.updateOptions({ wordWrap: wordWrapOption(wordWrapToggle.checked) })
+})
 
 // 実行ログ上の問題カード。入力中の診断（赤）と () の付け忘れ（黄）をまとめて出す
 let diagnoseItems: readonly ProblemItem[] = []

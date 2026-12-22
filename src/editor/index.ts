@@ -1,6 +1,7 @@
 import * as monaco from 'monaco-editor'
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
 import { getFontSize } from './fontSize'
+import { loadWordWrapOn, wordWrapOption } from './wordWrap'
 import { PALETTES, bareHex, type Palette, type ResolvedTheme } from '../theme/palette'
 import { getResolvedTheme, onThemeChange } from '../theme/index'
 import { preloadImports, registerPythonCompletion } from './completion'
@@ -116,7 +117,7 @@ export function createEditor(container: HTMLElement): EditorInstance {
     automaticLayout: true,
     tabSize: 4,
     insertSpaces: true,
-    wordWrap: 'on',
+    wordWrap: wordWrapOption(loadWordWrapOn()),
     renderWhitespace: 'boundary',
     bracketPairColorization: { enabled: true },
     autoClosingBrackets: 'always',

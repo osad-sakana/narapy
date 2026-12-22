@@ -38,3 +38,20 @@ describe('parseUrlLoadParams', () => {
     expect(parseUrlLoadParams('#code=', '')).toEqual({})
   })
 })
+
+describe('parseUrlLoadParams: name', () => {
+  it('#code=…&name=… の name を取得できる(URLデコード済み)', () => {
+    expect(parseUrlLoadParams(`#code=abc&name=${encodeURIComponent('課題 1')}`, ''))
+      .toEqual({ code: 'abc', name: '課題 1' })
+  })
+  it('?project=<URL>&name=… のようにクエリでも指定できる', () => {
+    expect(parseUrlLoadParams('', '?project=https://example.com/p.narapy&name=foo'))
+      .toEqual({ projectUrl: 'https://example.com/p.narapy', name: 'foo' })
+  })
+  it('hash とクエリの両方にあれば hash を優先する', () => {
+    expect(parseUrlLoadParams('#code=abc&name=h', '?name=q')).toEqual({ code: 'abc', name: 'h' })
+  })
+  it('空の name は未指定として扱う', () => {
+    expect(parseUrlLoadParams('#code=abc&name=', '')).toEqual({ code: 'abc' })
+  })
+})

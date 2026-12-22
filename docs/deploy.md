@@ -158,9 +158,34 @@ Response Headers Policy（`narapy-coop-coep`）に次を足す。いずれも「
 
 | ヘッダー | 値 | 目的 |
 |---|---|---|
-| `Content-Security-Policy` | `index.html` の `<meta>` と同じ内容 + `frame-ancestors 'none'` | XSS の被害抑止・他サイトへの埋め込み禁止 |
+| `Content-Security-Policy` | `index.html` の `<meta>` と同じ内容 + `frame-ancestors 'self' https://osad-sakana.github.io` | XSS の被害抑止・埋め込みを講座サイトだけに限る |
 | `X-Content-Type-Options` | `nosniff` | MIME スニッフィング防止 |
 | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | HTTPS 強制 |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | URL（`?project=` 等）の漏えい抑制 |
 
-CSP の中身は `vite.config.ts` の `server.headers` と `index.html` の meta と同じにする（3 か所を同期）。反映後は本番で「実行」と `#code=` の読み込みが動くことを確認する。
+CSP の中身は `vite.config.ts` の `server.headers` と `index.html` の meta と同じにする（3 か所を同期）。`frame-ancestors` は meta では使えないので、ヘッダー（と dev の `server.headers`）にだけ入れる。反映後は本番で「実行」と `#code=` の読み込みが動くことを確認する。
+
+## 他サイトへの埋め込み（iframe）
+
+プログラミング講座サイト（`https://osad-sakana.github.io`）の iframe に限り、埋め込みを許す。
+
+- 許可するのは `frame-ancestors 'self' https://osad-sakana.github.io` の 1 オリジンだけ。ワイルドカードや `localhost` は入れない
+- `X-Frame-Options` は付けない（付けると `frame-ancestors` と食い違い、厳しいほうが勝つ）。Response Headers Policy に残っていれば削除する
+- `frame-src 'none'`（Narapy が他ページを埋め込まない設定）など、他の CSP は変えない
+- 確認: `curl -sI https://<本番ドメイン>/` で `frame-ancestors 'self' https://osad-sakana.github.io` が返り、`x-frame-options` がないこと
+
+### iframe 内で実行できる条件（cross-origin isolation）
+
+Narapy の実行 Worker（`src/pyodide.worker.ts`）は、起動時に `SharedArrayBuffer`（停止用の interrupt buffer と `input()` の同期受け取り）を作る。
+`SharedArrayBuffer` は cross-origin isolation（`crossOriginIsolated === true`）のときだけ使える。
+
+iframe の `crossOriginIsolated` は、**親ページも isolated で、iframe に `allow="cross-origin-isolated"` を付けた場合だけ** true になる。
+親が COOP / COEP を付けられない GitHub Pages だと false になり、そのままでは Worker が起動できず、コードを実行できない。
+Narapy 側の COOP / COEP は緩めない（緩めても解決しない）。
+
+親（講座サイト）側での対処案:
+
+1. `coi-serviceworker.js` を講座サイトにも置いて読み込み、親ページを isolated にする。iframe に `allow="cross-origin-isolated"` を付ける。
+   親が `Cross-Origin-Embedder-Policy: require-corp` だと、iframe の応答にも `Cross-Origin-Resource-Policy: cross-origin` が要る。
+   これを避けるには、親を `credentialless`（`coi-serviceworker` の設定）にする。
+2. Narapy を isolation なしで動かす。`SharedArrayBuffer` が無いときは、停止を Worker の作り直しで行い、`input()` を非同期の入力欄にする改修が要る（未実装）。

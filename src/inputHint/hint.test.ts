@@ -78,4 +78,45 @@ describe('inputHint', () => {
     expect(inputHint('')).toBeNull()
     expect(inputHint('definition = ')).toBe('入れる値（右側を先に計算します）')
   })
+
+  describe('レビュー指摘の回帰', () => {
+    it('長い行は案内しない（固まらない）', () => {
+      const started = performance.now()
+      expect(inputHint('if ' + ' '.repeat(40000) + 'x')).toBeNull()
+      expect(inputHint('f"' + '{a'.repeat(20000) + '}')).toBeNull()
+      expect(performance.now() - started).toBeLessThan(100)
+    })
+
+    it('f文字列：コメント内・{{ には出さず、大文字や rf も扱う', () => {
+      expect(inputHint('# f"{x')).toBeNull()
+      expect(inputHint('f"{{')).toBeNull()
+      expect(inputHint('F"{x')).toBe('文字の中に入れる式（例: {name}）')
+      expect(inputHint('rf"{x')).toBe('文字の中に入れる式（例: {name}）')
+    })
+
+    it('全角スペースは空白として扱わない', () => {
+      expect(inputHint('def　')).toBeNull()
+      expect(inputHint('if　x ')).toBeNull()
+    })
+
+    it('for は複数の変数も扱う', () => {
+      expect(inputHint('for i, ')).toBe('変数名（1つずつ入る入れ物）')
+      expect(inputHint('for i, x ')).toBe('「in」')
+      expect(inputHint('for i, x in ')).toBe('繰り返す対象（range(5)・リストなど）')
+      expect(inputHint('for i, x in enumerate(a) ')).toBe('「:」で、中身を書き始める')
+    })
+
+    it('予約語で始まるだけの名前には出さない', () => {
+      for (const line of ['default', 'format ', 'classic ', 'iffy ', 'returned ']) {
+        expect(inputHint(line)).toBeNull()
+      }
+    })
+
+    it('型・as・finally・複数の親クラス', () => {
+      expect(inputHint('def f(a: ')).toBe('型（省けます。int・str など）')
+      expect(inputHint('except ValueError ')).toBe('「as 名前」か「:」')
+      expect(inputHint('finally')).toBe('「:」で、中身を書き始める')
+      expect(inputHint('class A(B, ')).toBe('親クラスの名前')
+    })
+  })
 })

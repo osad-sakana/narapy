@@ -58,6 +58,7 @@ export function initInputHint({ editor, isActive }: InputHintDeps): { refresh: (
   editor.onDidChangeCursorPosition(refresh)
   editor.onDidChangeModelContent(refresh)
   editor.onDidChangeModel(refresh)
+  editor.onDidFocusEditorText(refresh)
   editor.onDidBlurEditorText(hide)
   return { refresh }
 }

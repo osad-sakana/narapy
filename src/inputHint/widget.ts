@@ -15,13 +15,15 @@ export function initInputHint({ editor, isActive }: InputHintDeps): { refresh: (
   let position: monaco.IPosition | null = null
   const widget: monaco.editor.IContentWidget = {
     getId: () => 'narapy.input-hint',
+    // 1行目でも、エディタの外へはみ出して必ず上に出す（下に出ると補完の一覧と重なる）
+    allowEditorOverflow: true,
     getDomNode: () => node,
     getPosition: () =>
       position === null
         ? null
         : {
             position,
-            preference: [monaco.editor.ContentWidgetPositionPreference.ABOVE, monaco.editor.ContentWidgetPositionPreference.BELOW],
+            preference: [monaco.editor.ContentWidgetPositionPreference.ABOVE],
           },
   }
   editor.addContentWidget(widget)

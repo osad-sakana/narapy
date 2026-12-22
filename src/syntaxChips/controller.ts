@@ -1,5 +1,6 @@
 import * as monaco from 'monaco-editor'
 import type { EditorInstance } from '../editor/index'
+import { initInputHint } from '../inputHint/widget'
 import { initNameUnderlines } from '../names/controller'
 import { avoidLabelOverlap } from './labelOverlap'
 import { highlightLayout } from './layout'
@@ -52,6 +53,7 @@ export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppres
 
   const isActive = (): boolean => on && !isSuppressed() && getEditorPath().endsWith('.py')
   const underlines = initNameUnderlines({ editor, isActive })
+  const inputHint = initInputHint({ editor, isActive })
 
   /** ラベルを置く余白のため、ハイライト中だけ行を高くする（フォントサイズにも追従） */
   const applyLayout = (): void => {
@@ -89,6 +91,7 @@ export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppres
     applyLayout()
     renderChips()
     underlines.refresh()
+    inputHint.refresh()
   }
 
   checkbox.checked = on

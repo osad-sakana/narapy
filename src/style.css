@@ -150,6 +150,24 @@
   white-space: nowrap;
 }
 
+/* ─── 入力中のヒント: いま書くものを、カーソルの近くに吹き出しで出す ──── */
+.input-hint {
+  z-index: 100;
+  margin-bottom: 2px;
+  padding: 0.2rem 0.6rem;
+  border-radius: 0.8rem;
+  border-bottom-left-radius: 0.2rem;
+  font: 500 12px/1.4 var(--font-sans, sans-serif);
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  color: var(--color-code);
+}
+.input-hint:empty {
+  display: none;
+}
+
 /* ─── 講師モード: 基準からの差分ハイライト ─────────────
    「追加・変更＝緑（進行方向）」「削除＝赤（注意）」の2色運用に絞る。 */
 .monaco-editor .diff-line {

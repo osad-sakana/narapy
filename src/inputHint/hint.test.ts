@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest'
+import { inputHint } from './hint'
+
+describe('inputHint', () => {
+  it.each([
+    ['def', '関数名'],
+    ['def ', '関数名'],
+    ['def greet', '関数名'],
+    ['def greet ', '「(」で、引数を書き始める'],
+    ['def greet(', '引数の名前。なければ「)」'],
+    ['def greet(a, ', '次の引数の名前。なければ「)」'],
+    ['def greet(a)', '戻り値の型があれば「-> 型」、なければ「:」'],
+    ['def greet(a) -> ', '戻り値の型（int・str など）'],
+    ['def greet(a) -> int', '戻り値の型（int・str など）'],
+    ['def greet(a) -> int ', '「:」で、中身を書き始める'],
+    ['    def greet(self', '引数の名前。なければ「)」'],
+    ['class', 'クラス名'],
+    ['class Dog', 'クラス名'],
+    ['class Dog ', '親クラスがあれば「(親)」、なければ「:」'],
+    ['class Dog(', '親クラスの名前'],
+    ['class Dog(Animal)', '「:」で、中身を書き始める'],
+  ])('%s → %s', (line, hint) => {
+    expect(inputHint(line)).toBe(hint)
+  })
+
+  it.each([
+    ['if', '条件（True か False になる式）'],
+    ['elif ', '条件（True か False になる式）'],
+    ['while ', '条件（True か False になる式）'],
+    ['if x > 3 ', '条件が終わったら「:」'],
+    ['while running ', '条件が終わったら「:」'],
+    ['else', '「:」で、中身を書き始める'],
+  ])('%s → %s', (line, hint) => {
+    expect(inputHint(line)).toBe(hint)
+  })
+
+  it('途中の条件には出さない', () => {
+    expect(inputHint('if x ')).toBe('条件が終わったら「:」')
+    expect(inputHint('if x and ')).toBeNull()
+    expect(inputHint('if x > ')).toBeNull()
+    expect(inputHint('if x == 3:')).toBeNull()
+  })
+
+  it.each([
+    ['for', '変数名（1つずつ入る入れ物）'],
+    ['for i', '変数名（1つずつ入る入れ物）'],
+    ['for i ', '「in」'],
+    ['for i in ', '繰り返す対象（range(5)・リストなど）'],
+    ['for i in range(3) ', '「:」で、中身を書き始める'],
+    ['for i in range(3):', null],
+  ])('%s → %s', (line, hint) => {
+    expect(inputHint(line)).toBe(hint)
+  })
+
+  it.each([
+    ['return', '返す値'],
+    ['    return ', '返す値'],
+    ['import', 'モジュール名（math など）'],
+    ['import ', 'モジュール名（math など）'],
+    ['from', 'モジュール名（math など）'],
+    ['from math ', '「import」と、使う名前'],
+    ['from math import ', '使う名前（sqrt など）'],
+    ['x =', '入れる値（右側を先に計算します）'],
+    ['x = ', '入れる値（右側を先に計算します）'],
+    ['self.count += ', '入れる値（右側を先に計算します）'],
+    ['x == ', null],
+    ['print(f"こんにちは、{', '文字の中に入れる式（例: {name}）'],
+    ['    try', '「:」で、中身を書き始める'],
+    ['except', '例外の型（ValueError など）。なければ「:」'],
+    ['with ', '開くもの（例: open("a.txt")）'],
+  ])('%s → %s', (line, hint) => {
+    expect(inputHint(line)).toBe(hint)
+  })
+
+  it('コメントや普通の式には出さない', () => {
+    expect(inputHint('# def greet')).toBeNull()
+    expect(inputHint('print(')).toBeNull()
+    expect(inputHint('')).toBeNull()
+    expect(inputHint('definition = ')).toBe('入れる値（右側を先に計算します）')
+  })
+})

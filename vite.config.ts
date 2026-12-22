@@ -54,6 +54,8 @@ export default defineConfig({
         "connect-src 'self' https: cdn.jsdelivr.net files.pythonhosted.org pypi.org",
         "frame-src 'none'",
         "object-src 'none'",
+        // 他サイトへ埋め込めるのは講座サイトだけ（本番は CloudFront のヘッダーで同じ値を付ける。docs/deploy.md）
+        "frame-ancestors 'self' https://osad-sakana.github.io",
       ].join('; '),
     },
   },

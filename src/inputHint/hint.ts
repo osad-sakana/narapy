@@ -6,7 +6,8 @@ const TYPE = `(?:${DOTTED}(?:\\[[^\\]]*\\])?)`
 // 全角スペースは Python では構文エラーなので、空白には含めない
 const BLOCK_HINT = '「:」で、中身を書き始める'
 const TYPE_HINT = '戻り値の型（int・str など）'
-const FOR_VARS = `(?:${NAME}[ \\t]*,[ \\t]*)*${NAME}`
+const LOOP_NAME = `(?!in\\b)${NAME}`
+const FOR_VARS = `(?:${LOOP_NAME}[ \\t]*,[ \\t]*)*${LOOP_NAME}`
 
 // これより長い行は案内の対象外（正規表現の戻りで、入力のたびに固まらないように）
 const MAX_HINT_CHARS = 300
@@ -31,10 +32,10 @@ function defRules(): readonly Rule[] {
 
 /** 条件の途中（`and` や `>` で終わる）には出さず、式が終わって空白を打ったときだけ出す */
 const OPERATOR_END = '(?<!\\b(?:and|or|not|in|is|if|else)[ \\t]+)'
-const CONDITION_END = `(?!.*:).*[^ \\t+\\-*/%<>=!&|(,.][ \\t]+${OPERATOR_END}$`
+const CONDITION_END = `(?!.*[:#]).*[^ \\t+\\-*/%<>=!&|(,.][ \\t]+${OPERATOR_END}$`
 
 const RULES: readonly Rule[] = [
-  rule(`^(?!.*#).*(?<![\\p{L}\\p{N}_])(?:[rR]?[fF]|[fF][rR])(?:"[^"]*|'[^']*)(?<!\\{)\\{[^{}"']*$`, '文字の中に入れる式（例: {name}）'),
+  rule(`^(?:[^#"']|"[^"]*"|'[^']*')*?(?<![\\p{L}\\p{N}_])(?:[rR]?[fF]|[fF][rR])(?:"[^"]*|'[^']*)(?<!\\{)\\{[^{}"']*$`, '文字の中に入れる式（例: {name}）'),
   ...defRules(),
   rule(`^[ \\t]*class(?:[ \\t]+${NAME}?)?$`, 'クラス名'),
   rule(`^[ \\t]*class[ \\t]+${NAME}[ \\t]+$`, '親クラスがあれば「(親)」、なければ「:」'),

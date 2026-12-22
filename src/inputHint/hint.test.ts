@@ -84,6 +84,7 @@ describe('inputHint', () => {
       const started = performance.now()
       expect(inputHint('if ' + ' '.repeat(40000) + 'x')).toBeNull()
       expect(inputHint('f"' + '{a'.repeat(20000) + '}')).toBeNull()
+      for (const worst of ['if' + ' '.repeat(297) + 'x', 'for i in' + ' '.repeat(291) + 'x', 'f"' + '{a'.repeat(149)]) inputHint(worst)
       expect(performance.now() - started).toBeLessThan(100)
     })
 
@@ -92,6 +93,18 @@ describe('inputHint', () => {
       expect(inputHint('f"{{')).toBeNull()
       expect(inputHint('F"{x')).toBe('文字の中に入れる式（例: {name}）')
       expect(inputHint('rf"{x')).toBe('文字の中に入れる式（例: {name}）')
+    })
+
+    it('f文字列：文字列の中の # は読み飛ばす', () => {
+      expect(inputHint('f"#{')).toBe('文字の中に入れる式（例: {name}）')
+      expect(inputHint('x = "#" + f"{')).toBe('文字の中に入れる式（例: {name}）')
+      expect(inputHint('x = 1 # f"{')).toBeNull()
+      expect(inputHint("x = 'f' + \"{")).toBeNull()
+    })
+
+    it('条件の後ろのコメントや、変数名の in には出さない', () => {
+      expect(inputHint('if x # c ')).toBeNull()
+      expect(inputHint('for i, in ')).toBeNull()
     })
 
     it('全角スペースは空白として扱わない', () => {

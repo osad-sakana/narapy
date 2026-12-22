@@ -2,6 +2,8 @@ import { createEditor, getValue, setValue, type EditorInstance } from '../editor
 import { initFontSizeControls } from '../editor/fontSize'
 import { encodeCodeParam, encodeProjectParam } from '../urlload/encode'
 import { buildProjectFromRows } from './buildProject'
+import { buildShareHash } from './shareHash'
+import { sanitizeSharedName } from '../urlload/sharedName'
 import { addRow, removeRow, updateRow, type FileRowState } from './fileRows'
 import { initTheme } from '../theme/index'
 
@@ -23,6 +25,7 @@ function init(): void {
   const codeEditorContainer = document.getElementById('codeEditor') as HTMLElement
   const fileRowsContainer = document.getElementById('fileRows') as HTMLElement
   const addFileRowBtn = document.getElementById('addFileRowBtn') as HTMLButtonElement
+  const projectNameInput = document.getElementById('projectNameInput') as HTMLInputElement
   const baseUrlInput = document.getElementById('baseUrlInput') as HTMLInputElement
   const generateBtn = document.getElementById('generateBtn') as HTMLButtonElement
   const errorMessage = document.getElementById('errorMessage') as HTMLElement
@@ -145,9 +148,11 @@ function init(): void {
 
     const base = baseUrlInput.value.trim() || new URL('.', window.location.href).toString()
     try {
+      // 開く側(sanitizeSharedName)と同じ整え方にして、見えない文字を持ち込まない
+      const name = sanitizeSharedName(projectNameInput.value) ?? ''
       const hashParam = mode === 'code'
-        ? `code=${encodeCodeParam(getValue(codeEditor))}`
-        : `project=${encodeProjectParam(buildProjectFromRows(rows, activeIndex))}`
+        ? buildShareHash('code', encodeCodeParam(getValue(codeEditor)), name)
+        : buildShareHash('project', encodeProjectParam(buildProjectFromRows(rows, activeIndex)), name)
       const url = `${base}#${hashParam}`
       resultUrl.value = url
       resultSize.textContent = `URLの長さ: ${url.length.toLocaleString()} 文字`

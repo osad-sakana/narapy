@@ -209,8 +209,8 @@ problemPanelCloseBtn.addEventListener('click', () => problemPanel.hide())
 // （既存のプロジェクトは上書きしない）。URL は読込後に消し、リロードで重複して増えないようにする。
 try {
   await applyUrlLoad({
-    createProject: ({ project, source }) => {
-      createProject(SHARED_PROJECT_TITLE, {
+    createProject: ({ project, source, name }) => {
+      createProject(name ?? SHARED_PROJECT_TITLE, {
         files: project.files,
         directories: project.directories,
         activeFile: project.activeFile,

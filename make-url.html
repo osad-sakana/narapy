@@ -93,6 +93,18 @@
           >+ ファイルを追加</button>
         </section>
 
+        <!-- プロジェクト名(任意) -->
+        <section class="space-y-1.5">
+          <label for="projectNameInput" class="text-xs text-muted block">プロジェクト名（任意。開いたときの名前になります。空なら「共有されたプロジェクト」）</label>
+          <input
+            id="projectNameInput"
+            type="text"
+            maxlength="50"
+            placeholder="例: 第1回 課題"
+            class="w-full text-xs bg-editor border border-line rounded-lg p-2 focus:outline-none focus:border-accent"
+          />
+        </section>
+
         <!-- ベースURL -->
         <section class="space-y-1.5">
           <label for="baseUrlInput" class="text-xs text-muted block">NarapyのURL（配布先のドメインに書き換えてください）</label>

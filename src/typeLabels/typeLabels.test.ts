@@ -142,9 +142,16 @@ describe('ループ変数', () => {
   const found = (source: string): string[] =>
     (run(source).labels ?? []).map((l) => `${l.line}:${l.name}=${l.type}`)
 
-  it('range なら回数、それ以外はイテレータ。使う箇所は型のまま', () => {
-    expect(found('for i in range(3):\n    print(i)')).toEqual(['1:i=narapy_loop_count', '2:i=int'])
-    expect(found('for c in "ab":\n    print(c)')).toEqual(['1:c=narapy_iterator', '2:c=str'])
+  it('range なら回数、それ以外はイテレータ。ループの中で使う箇所も同じ', () => {
+    expect(found('for i in range(3):\n    print(i)')).toEqual(['1:i=narapy_loop_count', '2:i=narapy_loop_count'])
+    expect(found('for c in "ab":\n    print(c)')).toEqual(['1:c=narapy_iterator', '2:c=narapy_iterator'])
+  })
+  it('ループの外と、中で代入し直した変数の使用は型のまま', () => {
+    expect(found('for i in range(3):\n    pass\nprint(i)')).toContain('3:i=int')
+    expect(found('for c in "ab":\n    c = 1\n    print(c)')).not.toContain('3:c=narapy_iterator')
+  })
+  it('内包表記の中の使用', () => {
+    expect(found('[j for j in range(2)]')).toEqual(['1:j=narapy_loop_count', '1:j=narapy_loop_count'])
   })
   it('複数の変数と内包表記も同じ', () => {
     expect(found('for k, v in zip("a", "b"):\n    pass')).toEqual(['1:k=narapy_iterator', '1:v=narapy_iterator'])

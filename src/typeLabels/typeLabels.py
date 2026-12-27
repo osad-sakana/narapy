@@ -75,18 +75,40 @@ def _narapy_targets(tree):
     return sorted(found, key=lambda n: (n.lineno, n.col_offset))[:_NARAPY_TYPE_MAX]
 
 
-def _narapy_loop_targets(tree):
-    """for（内包表記を含む）のループ変数には、型の代わりに役割を出す"""
+_NARAPY_COMPREHENSIONS = (_ast.ListComp, _ast.SetComp, _ast.GeneratorExp, _ast.DictComp)
+
+
+def _narapy_loops(tree):
+    """(ループ変数, 回す対象, ループの中身) を、外側のループから順に返す"""
+    for node in _ast.walk(tree):
+        if isinstance(node, (_ast.For, _ast.AsyncFor)):
+            yield node.target, node.iter, node.body
+        elif isinstance(node, _NARAPY_COMPREHENSIONS):
+            parts = [getattr(node, name) for name in ('elt', 'key', 'value') if hasattr(node, name)]
+            for index, loop in enumerate(node.generators):
+                yield loop.target, loop.iter, parts + loop.ifs + node.generators[index + 1:]
+
+
+def _narapy_names(nodes):
+    return [n for node in nodes for n in _ast.walk(node) if isinstance(n, _ast.Name)]
+
+
+def _narapy_loop_roles(tree, places):
+    """ループ変数には、宣言でもループの中で使う箇所でも、型の代わりに役割を出す。
+    中で代入し直す変数は、型が変わりうるので使う箇所では型を出す"""
     roles = {}
-    for loop in _ast.walk(tree):
-        if not isinstance(loop, (_ast.For, _ast.AsyncFor, _ast.comprehension)):
-            continue
-        source = loop.iter
-        is_range = isinstance(source, _ast.Call) and isinstance(source.func, _ast.Name) and source.func.id == 'range'
+    for target, iterable, body in _narapy_loops(tree):
+        is_range = isinstance(iterable, _ast.Call) and isinstance(iterable.func, _ast.Name) and iterable.func.id == 'range'
         role = 'narapy_loop_count' if is_range else 'narapy_iterator'
-        for name in _ast.walk(loop.target):
-            if isinstance(name, _ast.Name) and isinstance(name.ctx, _ast.Store):
-                roles[name] = role
+        targets = [n for n in _narapy_names([target]) if isinstance(n.ctx, _ast.Store)]
+        inside = _narapy_names(body)
+        reassigned = {n.id for n in inside if isinstance(n.ctx, _ast.Store)}
+        for declared in targets:
+            roles[declared] = role
+            for use in inside:
+                if (use.id == declared.id and use.id not in reassigned and isinstance(use.ctx, _ast.Load)
+                        and places[use][0] is places[declared][0]):
+                    roles[use] = role
     return roles
 
 
@@ -184,7 +206,7 @@ def _narapy_type_labels(source):
     labels = []
     _narapy_strict = True
     try:
-        roles = _narapy_loop_targets(tree)
+        roles = _narapy_loop_roles(tree, flow.places)
         for node in _narapy_targets(tree):
             inferred = roles.get(node) or _narapy_resolve(node, flow, infer)
             if inferred is None:

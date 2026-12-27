@@ -297,3 +297,22 @@ describe('演算子', () => {
     expect(labeled('x = a % 2')).toContain('%=割った余り')
   })
 })
+
+describe('オブジェクトの作成', () => {
+  const marks = (source: string): string[] =>
+    scanChips(source).filter((chip) => chip.note).map((chip) => `${chip.kind}:${chip.label}`)
+
+  it.each([
+    'class dog:\n    pass\np = dog()',
+    'from turtle import Turtle\nt = Turtle()',
+    't = turtle.Turtle()',
+    'Turtle()',
+  ])('%j は関数ではなくオブジェクトの作成', (source) => {
+    expect(marks(source)).toEqual(['class:オブジェクトを作る'])
+  })
+
+  it('大文字で始まる def は関数のまま。全部大文字の名前も関数', () => {
+    expect(marks('def Main():\n    pass\nMain()')).toEqual(['function:関数を実行'])
+    expect(marks('MAX()')).toEqual(['function:関数を実行'])
+  })
+})

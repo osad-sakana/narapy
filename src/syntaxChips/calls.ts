@@ -64,7 +64,10 @@ function matchingClose(tokens: readonly Token[], open: number): number {
   return -1
 }
 
-/** tokens[index] が関数の呼び出しなら、付けるラベル。そうでなければ null */
+/** クラス名の書き方（大文字で始まり、小文字を含む）。import したクラスは中身が見えないので、書き方で判断する */
+const CLASS_STYLE_NAME = /^_*[A-Z]\w*[a-z]/
+
+/** tokens[index] が関数の呼び出しかオブジェクトの作成なら、付けるラベル。そうでなければ null */
 export function callMark(
   tokens: readonly Token[],
   index: number,
@@ -73,10 +76,15 @@ export function callMark(
   const token = tokens[index]
   const open = tokens[index + 1]
   if (token.type !== 'word' || open?.type !== 'op' || open.text !== '(') return null
-  if (NOT_A_CALL_NAME.has(token.text) || declared.classes.has(token.text)) return null
+  if (NOT_A_CALL_NAME.has(token.text)) return null
   const prev = tokens[index - 1]
-  if (prev?.type === 'op' && (prev.text === '.' || prev.text === '@')) return null
+  if (prev?.type === 'op' && prev.text === '@') return null
   if (prev?.type === 'word' && (prev.text === 'def' || prev.text === 'class')) return null
+  const createsObject = declared.classes.has(token.text)
+    || (!declared.returns.has(token.text) && CLASS_STYLE_NAME.test(token.text))
+  if (createsObject) return CONTEXT_MARKS.newObject
+  // メソッドの呼び出しには付けない
+  if (prev?.type === 'op' && prev.text === '.') return null
   const close = matchingClose(tokens, index + 1)
   const rest = close < 0 ? [] : tokens.slice(close + 1).filter((t) => t.text !== ';')
   const isStatement = index === (tokens[0]?.text === 'await' ? 1 : 0) && close >= 0 && rest.length === 0

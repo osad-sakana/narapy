@@ -98,6 +98,7 @@ export const CONTEXT_MARKS = {
   argument: mark('assign', '引数に指定'),
   default: mark('assign', 'なければこの値'),
   callStatement: mark('function', '関数を実行'),
+  newObject: mark('class', 'オブジェクトを作る'),
   bracket: mark('bracket', ''),
 } as const satisfies Record<string, Mark>
 

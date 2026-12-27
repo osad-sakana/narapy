@@ -1,6 +1,6 @@
 // エラーの行のソースを見て、Python のメッセージより具体的な説明を作る（DOM に触れない純粋関数）。
 // 入力中の診断と実行時のエラー表示の両方が使う
-import { stripStringsAndComments } from '../runner/reservedWord'
+import { maskStringsAndComments, stripStringsAndComments } from '../runner/reservedWord'
 import type { ProblemItem } from './problemView'
 import { indentAdvice } from './indentAdvice'
 
@@ -54,23 +54,34 @@ function capitalizedKeyword(info: SyntaxErrorInfo, code: string): Advice | null 
 // 文の始めの語を名指しできる予約語
 const BLOCK_KEYWORDS = new Set(['if', 'elif', 'else', 'for', 'while', 'def', 'class', 'try', 'except', 'finally', 'with', 'async'])
 
-function missingColon(info: SyntaxErrorInfo, source: string, code: string): Advice {
+const ELIF_REASON = 'Python では「そうでなくて、もし」を「elif」の 1 語で書きます。'
+
+// else の後ろに条件を書いた場合。それ以外は null
+function elseWithCondition(code: string): Advice | null {
   if (/^\s*else\s+if\b/.test(code)) {
-    return {
-      description: '「else if」という書き方はできません。',
-      reason: 'Python では「そうでなくて、もし」を「elif」の 1 語で書きます。',
-      hint: '「else if」を「elif」に書き換えます。',
-    }
+    return { description: '「else if」という書き方はできません。', reason: ELIF_REASON, hint: '「else if」を「elif」に書き換えます。' }
   }
-  const first = code.trim().match(/^[a-z]+/)?.[0]
-  const subject = first && BLOCK_KEYWORDS.has(first) ? `「${first}」の行` : '行'
+  if (!/^\s*else\s+[^:\s]/.test(code) || !code.trimEnd().endsWith(':')) return null
+  return { description: '「else」には条件を書けません。', reason: ELIF_REASON, hint: '条件を書くなら「else」を「elif」にします。' }
+}
+
+function missingColon(info: SyntaxErrorInfo, source: string): Advice {
+  // 行末が文字列でも位置がずれないように、文字列は空白以外で塗る
+  const code = maskStringsAndComments(source, '_')
+  const elif = elseWithCondition(code)
+  if (elif) return elif
   const end = code.trimEnd().length
   // エラーの位置が行の途中なら、最後に : を足しても直らない
   const fixable = info.column === undefined ? !code.trimEnd().endsWith(':') : info.column >= end
+  if (!fixable) {
+    return { description: '「:」が足りない場所があります。', hint: '波線の位置の前に「:」が必要です。' }
+  }
+  const first = code.trim().match(/^[a-z]+/)?.[0]
+  const subject = first && BLOCK_KEYWORDS.has(first) ? `「${first}」の行` : '行'
   return {
     description: `${subject}の最後に「:」がありません。`,
     hint: `${subject}の最後に「:」を足します。`,
-    fix: fixable ? { text: `${source.slice(0, end)}:${source.slice(end)}`, start: end, end: end + 1 } : undefined,
+    fix: { text: `${source.slice(0, end)}:${source.slice(end)}`, start: end, end: end + 1 },
   }
 }
 
@@ -80,6 +91,6 @@ export function syntaxAdvice(info: SyntaxErrorInfo): Advice | null {
   const code = stripStringsAndComments(source)
   const msg = info.msg.trim()
   if (msg === 'invalid syntax') return capitalizedKeyword(info, code)
-  if (msg === "expected ':'") return missingColon(info, source, code)
+  if (msg === "expected ':'") return missingColon(info, source)
   return indentAdvice(info)
 }

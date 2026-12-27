@@ -1,5 +1,6 @@
 // 字下げのエラーを、個数とそろえる相手の行で説明する
 import type { Advice, SyntaxErrorInfo } from './syntaxAdvice'
+import { splitLogicalLines } from '../indentViz/logicalLines'
 
 const STEP = 4
 
@@ -10,13 +11,10 @@ interface Row {
 
 const indentOf = (line: string): string => line.match(/^[ \t]*/)?.[0] ?? ''
 
-// line 行目より上の、中身のある行（下から順）
+// line 行目より上の、文の先頭行（下から順）。コメントや、複数行の文の途中の行は含めない
 function rowsAbove(lines: readonly string[], line: number): readonly Row[] {
-  return lines
-    .slice(0, line - 1)
-    .map((text, i) => ({ text, no: i + 1 }))
-    .filter(({ text }) => text.trim() !== '' && !text.trim().startsWith('#'))
-    .map(({ text, no }) => ({ no, width: indentOf(text).length }))
+  return splitLogicalLines(lines.slice(0, line - 1).join('\n'))
+    .map(statement => ({ no: statement.line, width: statement.indent }))
     .reverse()
 }
 
@@ -26,7 +24,7 @@ function emptyBlock(info: SyntaxErrorInfo): Advice | null {
   if (openerText === undefined) return null
   const required = indentOf(openerText).length + STEP
   const current = info.lines[info.line - 1]
-  const hasBody = info.line !== opener && current.trim() !== ''
+  const hasBody = info.line !== opener && current.trim() !== '' && !current.trim().startsWith('#')
   return {
     description: `${opener}行目の中身が、字下げされていません。`,
     reason: 'Python は字下げで「どこまでが中身か」を判断します。行の最後が「:」なら、次の行は字下げが必要です。',

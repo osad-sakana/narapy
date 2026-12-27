@@ -276,7 +276,7 @@ export function initRunner(
           const translated = translatePythonError(msg.payload)
           if (translated) {
             const known = findRunHint(runHints, lastRunLines.join('\n'), translated.rawMessage)
-            appendErrorBlock({ ...translated, raw: msg.payload, known }, lastRunLines)
+            appendErrorBlock({ ...translated, raw: msg.payload, known }, known ? runHints.lines : lastRunLines)
           } else {
             appendLog(`[エラー] ${msg.payload}`, 'error')
           }
@@ -330,7 +330,7 @@ export function initRunner(
   // エラーカードに抜粋を出すため、直近に実行したコードの行を覚えておく
   let lastRunLines: readonly string[] = []
   // 実行前の診断で見つけた原因。実行時エラーの説明に使う
-  let runHints: RunHints = { code: '', items: [] }
+  let runHints: RunHints = { code: '', items: [], lines: [] }
 
   function startRun(mode: 'normal' | 'trace' | 'grade' = 'normal', gradeCode?: string, testCode?: string, entryPath?: string): void {
     if (running || pygameOpen || pygameConfirming) return
@@ -387,7 +387,8 @@ export function initRunner(
       .then(() => findProblems())
       .catch((): readonly ProblemItem[] => [])
       .then(problems => {
-        runHints = keepRunHints(getValue(editor).trim(), problems)
+        const source = getValue(editor)
+        runHints = keepRunHints(source.trim(), problems, source.split('\n'))
         if (!problems.some(p => p.severity === 'error')) {
           startRun(mode)
           return

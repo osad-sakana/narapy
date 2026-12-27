@@ -63,8 +63,29 @@ describe('コロン忘れ', () => {
     expect(a?.fix).toBeUndefined()
   })
 
-  it('エラーの位置が行の途中なら、直した行は見せない', () => {
-    expect(colon('if x print(1)', 5)?.fix).toBeUndefined()
+  it('エラーの位置が行の途中なら、「最後に」とは言わない', () => {
+    const a = colon('def f() return 1', 8)
+    expect(a?.fix).toBeUndefined()
+    expect(a?.description).toBe('「:」が足りない場所があります。')
+    expect(a?.hint).toBe('波線の位置の前に「:」が必要です。')
+    expect(colon('else print(1)', 5)?.description).toBe('「:」が足りない場所があります。')
+  })
+
+  it('else に条件を書いたら elif を案内する', () => {
+    const a = colon('else x > 5:', 5)
+    expect(a?.description).toBe('「else」には条件を書けません。')
+    expect(a?.hint).toContain('elif')
+    expect(a?.fix).toBeUndefined()
+  })
+
+  it.each([
+    ['if name == "taro"', 'if name == "taro":'],
+    ['if x == "#"  # c', 'if x == "#":  # c'],
+    ["while s != ''", "while s != '':"],
+  ])('行末が文字列: %s', (source, fixed) => {
+    const end = fixed.lastIndexOf(':')
+    expect(colon(source, end)?.fix?.text).toBe(fixed)
+    expect(colon(source)?.fix?.text).toBe(fixed)
   })
 })
 
@@ -80,6 +101,16 @@ describe('インデント', () => {
   it('中身の行がまだ無い', () => {
     const a = indent("expected an indented block after function definition on line 1", 'def f():', 1)
     expect(a?.hint).toBe('1行目の次の行に、字下げを 4 個入れて中身を書きます。')
+  })
+
+  it('コメントだけの行は、中身として数えない', () => {
+    const a = indent("expected an indented block after function definition on line 1", 'def f():\n    # TODO', 2)
+    expect(a?.hint).toBe('1行目の次の行に、字下げを 4 個入れて中身を書きます。')
+  })
+
+  it('複数行の文や文字列の途中の行は、そろえる相手にしない', () => {
+    expect(indent('unexpected indent', 'print("a",\n      "b")\n    x = 1', 3)?.reference).toBe(1)
+    expect(indent('unexpected indent', 's = """\n      abc\n"""\n    x = 1', 4)?.reference).toBe(1)
   })
 
   it('余分な字下げは、直前の行にそろえる', () => {

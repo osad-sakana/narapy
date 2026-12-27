@@ -51,6 +51,8 @@ export interface ErrorBlock {
   matched?: boolean
   rawMessage?: string
   reason?: string
+  // 実行前の診断で原因が分かっているときは、その説明を使う
+  known?: ProblemItem
 }
 
 // ルール未ヒットのエラーに「未対応」バッジ・英語原文・GitHub起票リンクを添える。
@@ -95,6 +97,7 @@ function wholeLineRange(text: string): { col: number; endCol: number } {
 }
 
 function toProblemItem(block: ErrorBlock, lines: readonly string[]): ProblemItem {
+  if (block.known) return { ...block.known, severity: 'error', code: block.errorType }
   const line = block.line ?? 0
   const range = wholeLineRange(lines[line - 1] ?? '')
   return {
@@ -124,7 +127,7 @@ export function appendErrorBlock(block: ErrorBlock, lines: readonly string[] = [
 
   // stderr は行単位で渡ってくるため、例外のトレースバックでない単なる文字列出力にまで
   // 「未対応」バッジと起票リンクが付くのを避ける
-  if (block.matched === false && block.raw.includes('Traceback')) {
+  if (!block.known && block.matched === false && block.raw.includes('Traceback')) {
     wrapper.appendChild(buildUnmatchedFooter(block))
   }
 

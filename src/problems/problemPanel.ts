@@ -28,6 +28,11 @@ function excerpt(view: ProblemView): HTMLElement {
   const box = el('div', 'excerpt')
   const { previous, line } = view
   const range = line.range === '' ? ' ' : line.range
+  const { reference } = view
+  if (reference) {
+    box.append(codeLine(String(reference.no), reference.text, 'ex-line ex-ref'))
+    if (reference.gap) box.append(codeLine('⋮', '', 'ex-line ex-dim'))
+  }
   if (previous) box.append(codeLine(String(previous.no), previous.text, 'ex-line ex-dim'))
 
   const target = document.createDocumentFragment()
@@ -39,6 +44,15 @@ function excerpt(view: ProblemView): HTMLElement {
   ghost.setAttribute('aria-hidden', 'true')
   under.append(ghost, el('span', 'ex-under', range))
   box.append(codeLine('', under, 'ex-line ex-underline'))
+  return box
+}
+
+// 直した後の行。足した部分に印を付ける
+function fixedExcerpt(view: ProblemView, fix: NonNullable<ProblemView['fix']>): HTMLElement {
+  const box = el('div', 'excerpt')
+  const content = document.createDocumentFragment()
+  content.append(fix.before, el('span', 'ex-added', fix.added), fix.after)
+  box.append(codeLine(String(view.line.no), content))
   return box
 }
 
@@ -65,6 +79,7 @@ export function buildProblemCard(item: ProblemItem, lines: readonly string[], ho
 
   if (view.reason) li.append(helpRow('原因', view.reason))
   if (view.hint) li.append(helpRow('直し方', view.hint))
+  if (view.fix) li.append(fixedExcerpt(view, view.fix))
   return li
 }
 

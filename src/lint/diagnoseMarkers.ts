@@ -2,6 +2,7 @@ import { translateErrorMessage } from '../runner/errorTranslator'
 import { findErrorReason } from '../runner/errorReasons'
 import { findMissingDefSpace } from '../runner/missingDefSpace'
 import type { Diagnostic } from './diagnoseResult'
+import { describeMisplacedDef } from './describeMisplacedDef'
 import type { LintMarker } from './markers'
 import type { ProblemItem } from '../problems/problemView'
 
@@ -19,6 +20,9 @@ interface Described {
   description: string
   reason?: string
   hint?: string
+  reference?: number
+  showIndent?: boolean
+  runtimeMatch?: string
 }
 
 // マーカーは Markdown を描画しないので、記号は「」で囲む。1 行目が何が、2 行目がどう直すか。
@@ -42,6 +46,8 @@ function describe(d: Diagnostic): Described {
           : `綴りを見直すか、使う前に「${name} = ...」と書いて定義してみてください。`,
       }
     }
+    case 'misplaced_def':
+      return describeMisplacedDef(d)
     case 'call_arguments':
       return describeCallArguments(d)
     case 'unused_comparison':
@@ -85,11 +91,12 @@ const BADGES: Record<Diagnostic['kind'], string> = {
   undefined_name: '名前',
   unused_comparison: '比較',
   call_arguments: '引数',
+  misplaced_def: '字下げ',
 }
 
-function describeForCard(d: Diagnostic): { title: string; reason?: string; hint?: string } {
-  const { description, reason, hint } = describe(d)
-  return { title: description, reason, hint }
+function describeForCard(d: Diagnostic): Omit<Described, 'description'> & { title: string } {
+  const { description, ...rest } = describe(d)
+  return { title: description, ...rest }
 }
 
 // 実行ログ上の問題カード用。マーカーと同じ文言・位置を使う

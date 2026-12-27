@@ -255,6 +255,7 @@ def _narapy_diagnose(source):
             _narapy_dg_undefined_names(source, tree, lines)
             + _narapy_dg_unused_comparisons(tree, lines)
             + _narapy_dg_call_arguments(tree, lines)
+            + _narapy_md_find(tree, lines)
         )
         found.sort(key=lambda d: (d['line'], d['col']))
         return _narapy_dg_ok(found[:_NARAPY_DG_MAX_DIAGNOSTICS])

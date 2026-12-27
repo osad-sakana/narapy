@@ -4,6 +4,7 @@ import { PYODIDE_CDN, PYODIDE_MJS_HASH, verifiedImport } from './lib/pyodideLoad
 import completionHelperSource from './completion_helper.py?raw'
 import missingCallSource from './lint/missingCall.py?raw'
 import diagnoseSource from './lint/diagnose.py?raw'
+import misplacedDefSource from './lint/misplacedDef.py?raw'
 import nameMarksSource from './names/nameMarks.py?raw'
 import { parseCompletionItems, type CompletionWorkerOut } from './editor/completionMeta'
 import { memoizeRetryable } from './lib/memoizeRetryable'
@@ -108,6 +109,7 @@ async function init(): Promise<void> {
   py.runPython(completionHelperSource)
   py.runPython(missingCallSource)
   py.runPython(nameMarksSource)
+  py.runPython(misplacedDefSource)
   py.runPython(diagnoseSource)
 
   pyodide = py

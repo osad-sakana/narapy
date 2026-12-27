@@ -1,4 +1,4 @@
-export type DiagnosticKind = 'syntax' | 'undefined_name' | 'unused_comparison' | 'call_arguments'
+export type DiagnosticKind = 'syntax' | 'undefined_name' | 'unused_comparison' | 'call_arguments' | 'misplaced_def'
 
 export interface Diagnostic {
   readonly kind: DiagnosticKind
@@ -19,6 +19,14 @@ export interface Diagnostic {
   readonly missing?: readonly string[]
   readonly expected?: number
   readonly given?: number
+  // misplaced_def のとき（name も使う）。className は place が in_function なら無い
+  readonly place?: 'in_method' | 'outside_class' | 'in_function'
+  readonly className?: string
+  readonly parentName?: string
+  readonly parentLine?: number
+  readonly useLine?: number
+  readonly currentIndent?: number
+  readonly expectedIndent?: number
 }
 
 // ok 以外は診断を出せない（または出さない）ケース。superseded は後続の要求に置き換わった古い要求で、
@@ -31,7 +39,7 @@ export type DiagnoseResult =
   | { status: 'timeout' }
   | { status: 'superseded' }
 
-const KINDS: readonly string[] = ['syntax', 'undefined_name', 'unused_comparison', 'call_arguments']
+const KINDS: readonly string[] = ['syntax', 'undefined_name', 'unused_comparison', 'call_arguments', 'misplaced_def']
 
 function isPositiveInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1
@@ -54,6 +62,19 @@ function parseCallArguments(d: Record<string, unknown>, base: Diagnostic): Diagn
   return null
 }
 
+const PLACES: readonly unknown[] = ['in_method', 'outside_class', 'in_function']
+
+function parseMisplacedDef(d: Record<string, unknown>, base: Diagnostic): Diagnostic | null {
+  const { name, place, className, parentName, parentLine, useLine, currentIndent, expectedIndent } = d
+  if (typeof name !== 'string' || typeof parentName !== 'string' || !PLACES.includes(place)) return null
+  if (!isPositiveInt(parentLine) || !isPositiveInt(useLine) || !isCount(currentIndent) || !isCount(expectedIndent)) return null
+  return {
+    ...base, name, parentName, parentLine, useLine, currentIndent, expectedIndent,
+    place: place as Diagnostic['place'],
+    className: typeof className === 'string' ? className : undefined,
+  }
+}
+
 function parseDiagnostic(value: unknown): Diagnostic | null {
   if (typeof value !== 'object' || value === null) return null
   const d = value as Record<string, unknown>
@@ -73,6 +94,7 @@ function parseDiagnostic(value: unknown): Diagnostic | null {
     return { ...base, name: d.name, suggestion }
   }
   if (d.kind === 'call_arguments') return parseCallArguments(d, base)
+  if (d.kind === 'misplaced_def') return parseMisplacedDef(d, base)
   return base
 }
 

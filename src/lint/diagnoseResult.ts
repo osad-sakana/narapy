@@ -10,6 +10,7 @@ export interface Diagnostic {
   // syntax のとき
   readonly errorType?: string
   readonly msg?: string
+  readonly sourceLine?: string
   // undefined_name のとき
   readonly name?: string
   readonly suggestion?: string | null
@@ -63,7 +64,8 @@ function parseDiagnostic(value: unknown): Diagnostic | null {
   const base = { kind: d.kind as DiagnosticKind, severity,line: d.line, col: d.col, endLine: d.endLine, endCol: d.endCol }
   if (d.kind === 'syntax') {
     if (typeof d.errorType !== 'string' || typeof d.msg !== 'string') return null
-    return { ...base, errorType: d.errorType, msg: d.msg }
+    const sourceLine = typeof d.sourceLine === 'string' ? d.sourceLine : undefined
+    return { ...base, errorType: d.errorType, msg: d.msg, sourceLine }
   }
   if (d.kind === 'undefined_name') {
     if (typeof d.name !== 'string') return null

@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { loadPyodide, type PyodideInterface } from 'pyodide'
+import { parseDiagnoseResult } from './diagnoseResult'
+import { toProblemItems } from './diagnoseMarkers'
 
 // 本番と同じ Pyodide(CPython 3.12) で Python 側の検出ロジックを検証する。
 let py: PyodideInterface
@@ -29,6 +31,7 @@ interface Diag {
   missing?: string[]
   expected?: number
   given?: number
+  sourceLine?: string
 }
 interface Result { status: string; diagnostics?: Diag[] }
 
@@ -111,6 +114,35 @@ describe('構文エラー', () => {
     const d = r.diagnostics![0]
     expect(d.endLine).toBe(d.line)
     expect(d.endCol).toBeGreaterThan(d.col)
+  })
+})
+
+describe('def の後のスペース忘れ', () => {
+  it('エラーの行の中身を返し、入力中の問題カードになる', () => {
+    const result = parseDiagnoseResult(diagnose('class A:\n    def__init__(self):\n        pass'))
+    expect(result?.status).toBe('ok')
+    const items = toProblemItems(result?.status === 'ok' ? result.diagnostics : [])
+    expect(items).toEqual([
+      expect.objectContaining({
+        title: '「def」と「__init__」の間に、半角スペースがありません。',
+        line: 2,
+        col: 5,
+        endLine: 2,
+        endCol: 16,
+      }),
+    ])
+    expect(items[0].reason).toContain('特別な名前')
+    expect(items[0].hint).toContain('def __init__(...):')
+  })
+
+  it.each(['defmain():\n    return 1', 'defmain(): print(1)', 'async defmain():\n    pass'])('%s', source => {
+    const result = parseDiagnoseResult(diagnose(source))
+    const items = toProblemItems(result?.status === 'ok' ? result.diagnostics : [])
+    expect(items[0].title).toContain('「def」と「main」の間')
+  })
+
+  it('普通の呼び出しは出さない', () => {
+    expect(diagnose('def default(x):\n    return x\ndefault(1)').diagnostics).toEqual([])
   })
 })
 

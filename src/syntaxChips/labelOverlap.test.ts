@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avoidLabelOverlap, fitCenteredLabels } from './labelOverlap'
+import { avoidLabelOverlap, placeTypeLabels } from './labelOverlap'
 import { syntaxChips } from './scan'
 
 function labels(source: string, fontSize: number): string[] {
@@ -43,14 +43,21 @@ describe('avoidLabelOverlap', () => {
   })
 })
 
-describe('fitCenteredLabels', () => {
+describe('placeTypeLabels', () => {
   const at = (col: number, label: string) => ({ line: 1, col, endCol: col + 1, label })
+  const chip = (startColumn: number, label: string) =>
+    ({ line: 1, startColumn, endColumn: startColumn + 1, kind: 'assign' as const, label })
+  const raised = (source: string, chips: ReturnType<typeof chip>[], items: ReturnType<typeof at>[]) =>
+    placeTypeLabels(source, chips, items, 14).map((l) => l.raised)
 
-  it('1 文字の変数の型は、隣の = の位置にはかからない', () => {
-    const chips = [{ line: 1, startColumn: 3, endColumn: 4, kind: 'assign' as const, label: '入れる' }]
-    expect(fitCenteredLabels('x = 1', chips, [at(1, '整数')], 14)).toHaveLength(1)
+  it('重ならなければ下の段', () => {
+    expect(raised('score = 80', [chip(7, '代入')], [at(1, '整数')])).toEqual([false])
   })
-  it('重なる型は、後ろ側を省く', () => {
-    expect(fitCenteredLabels('a,b', [], [at(1, '文字列'), at(3, '文字列')], 14)).toEqual([{ ...at(1, '文字列'), atStart: true }])
+  it('構文のラベルに重なる型は、上の段', () => {
+    expect(raised('s = "a"', [chip(3, '代入')], [at(1, '文字列')])).toEqual([true])
+  })
+  it('型どうしが重なれば、後ろ側が上の段。上の段も埋まっていれば省く', () => {
+    expect(raised('a,b', [], [at(1, '文字列'), at(3, '文字列')])).toEqual([false, true])
+    expect(raised('a,b', [chip(1, '代入')], [at(1, '文字列'), at(3, '文字列')])).toEqual([true])
   })
 })

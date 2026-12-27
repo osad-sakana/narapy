@@ -1,7 +1,8 @@
 import * as monaco from 'monaco-editor'
 import { requestTypeLabels } from '../editor/completion'
 import type { EditorInstance } from '../editor/index'
-import { avoidLabelOverlap, fitCenteredLabels } from '../syntaxChips/labelOverlap'
+import { avoidLabelOverlap, placeTypeLabels } from '../syntaxChips/labelOverlap'
+import { highlightLayout, RAISED_LINE_EXTRA_PX } from '../syntaxChips/layout'
 import { syntaxChips } from '../syntaxChips/scan'
 import { typeName } from './typeName'
 
@@ -65,15 +66,25 @@ export function initTypeLabels({ editor, isActive }: TypeLabelsDeps): { refresh:
       const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
       const chips = avoidLabelOverlap(source, syntaxChips(source), fontSize)
       const items = result.labels.map((l) => ({ ...l, label: typeName(l.type) }))
-      decorations.set(
-        fitCenteredLabels(source, chips, items, fontSize).map(({ line, col, endCol, label, atStart }) => ({
+      const placed = placeTypeLabels(source, chips, items, fontSize)
+      // 上の段を使う行だけ、行を高くする
+      const tallHeight = highlightLayout(true, fontSize).lineHeight + RAISED_LINE_EXTRA_PX
+      const tallLines = [...new Set(placed.filter((l) => l.raised).map((l) => l.line))]
+      decorations.set([
+        ...placed.map(({ line, col, endCol, label, atStart, raised }) => ({
           range: new monaco.Range(line, col, line, endCol),
           options: {
-            inlineClassName: `narapy-type ${atStart ? 'narapy-type-start ' : ''}${classOf(label) ?? ''}`,
+            inlineClassName: ['narapy-type', atStart && 'narapy-type-start', raised && 'narapy-type-up', classOf(label)]
+              .filter(Boolean)
+              .join(' '),
             stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
           },
         })),
-      )
+        ...tallLines.map((line) => ({
+          range: new monaco.Range(line, 1, line, 1),
+          options: { lineHeight: tallHeight },
+        })),
+      ])
     }
     // 途中で時間切れになった場合も、2 回目は jedi の解析が済んでいて先まで進むので、頼み直す
     const failed = result.status === 'timeout' || result.status === 'unavailable'

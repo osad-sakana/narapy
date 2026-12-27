@@ -1,6 +1,8 @@
 /** ラベルをチップの真上に置くための余白。行の高さをフォントサイズの約 2.4 倍にする */
 export const LINE_HEIGHT_RATIO = 2.4
 const TOP_PADDING = 8
+// 型名を一段上に出す行に足す高さ。文字は行の中央に置かれるので、半分が上の余白になる
+export const RAISED_LINE_EXTRA_PX = 20
 
 export interface HighlightLayout {
   readonly lineHeight: number

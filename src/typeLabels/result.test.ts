@@ -16,8 +16,8 @@ describe('parseTypeLabelsResult', () => {
 })
 
 describe('typeName', () => {
-  it('4 つの型は日本語、ほかはそのまま', () => {
-    expect(['int', 'float', 'str', 'list', 'dict', 'constructor'].map(typeName))
-      .toEqual(['整数', '小数', '文字列', 'リスト', 'dict', 'constructor'])
+  it('よく使う型は日本語、ほかはそのまま', () => {
+    expect(['int', 'float', 'str', 'list', 'tuple', 'dict', 'constructor'].map(typeName))
+      .toEqual(['整数', '小数', '文字列', 'リスト', 'タプル', 'dict', 'constructor'])
   })
 })

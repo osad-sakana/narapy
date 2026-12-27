@@ -386,8 +386,10 @@
   white-space: nowrap;
   pointer-events: none;
 }
-/* 行頭で左にはみ出すものは切り取られるので、左端をそろえて詰める（labelOverlap.ts の START_SCALE） */
-.narapy-type-start::before { left: 0; transform: scaleX(0.85); transform-origin: left; }
+/* 行頭で左にはみ出すものは切り取られるので、左端をそろえる */
+.narapy-type-start::before { left: 0; transform: none; }
+/* ほかのラベルに重なるものは一段上に出す（行の高さは layout.ts の RAISED_LINE_EXTRA_PX で足す） */
+.narapy-type-up::before { bottom: calc(100% + 11px); }
 /* 関数・メソッドは実線、書き換えられる値は点線（エラーの波線とまぎれない形にする） */
 .narapy-name {
   text-decoration-line: underline;

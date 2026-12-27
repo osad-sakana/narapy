@@ -39,6 +39,8 @@ type OutMessage =
   | { type: 'names_error'; id: number }
   | { type: 'types_done'; id: number; result: unknown }
   | { type: 'types_error'; id: number }
+  // import されたパッケージを読み込み終えた（型名などを解析し直せる）
+  | { type: 'modules_loaded' }
   | { type: 'diagnosed'; id: number; result: unknown }
   | { type: 'diagnose_error'; id: number }
 
@@ -151,6 +153,7 @@ function loadImportedPackages(py: PyodideInterface, code: string, typingLine: nu
       // 初回の補完が解析待ちでタイムアウトしないよう、読み込み直後に解析しておく
       py.globals.set('_warm_names', fresh.join(','))
       py.runPython('_warm_modules(_warm_names)')
+      self.postMessage({ type: 'modules_loaded' } satisfies OutMessage)
     })
     .catch(() => {
       const retryAt = Date.now() + RETRY_AFTER_MS
@@ -246,6 +249,8 @@ async function handleTypes({ id, code }: TypesMessage): Promise<void> {
   try {
     await getInit()
     if (!pyodide) throw new Error('pyodide not ready')
+    // 開いただけのコードでも型が出るように、ここでもパッケージの読み込みを始める（待たない）
+    loadImportedPackages(pyodide, code, 0)
     pyodide.globals.set('_types_src', code)
     const raw = pyodide.runPython('_narapy_type_labels(_types_src)')
     const result: unknown = typeof raw === 'string' ? JSON.parse(raw) : null

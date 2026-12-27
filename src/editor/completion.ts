@@ -24,6 +24,7 @@ type WorkerOut =
   | { type: 'names_error'; id: number }
   | { type: 'types_done'; id: number; result: unknown }
   | { type: 'types_error'; id: number }
+  | { type: 'modules_loaded' }
   | { type: 'diagnosed'; id: number; result: unknown }
   | { type: 'diagnose_error'; id: number }
 
@@ -117,6 +118,12 @@ const AFTER_DOT = /\.\s*[\p{L}\p{N}_]*$/u
 let worker: Worker | null = null
 let workerReady = false
 let nextId = 0
+const moduleListeners = new Set<() => void>()
+
+// import されたパッケージを Worker が読み込み終えたら呼ぶ
+export function onModulesLoaded(listener: () => void): void {
+  moduleListeners.add(listener)
+}
 const pending = new Map<number, PendingEntry>()
 const queries = new Map<number, { resolve: (value: unknown) => void; timer: ReturnType<typeof setTimeout> }>()
 
@@ -239,6 +246,10 @@ function getOrCreateWorker(): Worker {
     const msg = event.data
     if (msg.type === 'ready') {
       workerReady = true
+      return
+    }
+    if (msg.type === 'modules_loaded') {
+      moduleListeners.forEach((listener) => listener())
       return
     }
     if (msg.type === 'query_result') {

@@ -1,5 +1,5 @@
 import * as monaco from 'monaco-editor'
-import { requestTypeLabels } from '../editor/completion'
+import { onModulesLoaded, requestTypeLabels } from '../editor/completion'
 import type { EditorInstance } from '../editor/index'
 import { layoutChipLabels, placeTypeLabels } from '../syntaxChips/labelOverlap'
 import { tallLines } from '../syntaxChips/layout'
@@ -106,6 +106,8 @@ export function initTypeLabels({ editor, isActive }: TypeLabelsDeps): { refresh:
   editor.onDidChangeConfiguration((event) => {
     if (event.hasChanged(monaco.editor.EditorOption.fontSize)) restart(DEBOUNCE_MS)
   })
+  // 読み込み前はパッケージの中身が分からないので、読み込まれたら推論し直す
+  onModulesLoaded(() => restart(DEBOUNCE_MS))
   restart(0)
 
   return {

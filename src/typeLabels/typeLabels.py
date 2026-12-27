@@ -75,6 +75,21 @@ def _narapy_targets(tree):
     return sorted(found, key=lambda n: (n.lineno, n.col_offset))[:_NARAPY_TYPE_MAX]
 
 
+def _narapy_loop_targets(tree):
+    """for（内包表記を含む）のループ変数には、型の代わりに役割を出す"""
+    roles = {}
+    for loop in _ast.walk(tree):
+        if not isinstance(loop, (_ast.For, _ast.AsyncFor, _ast.comprehension)):
+            continue
+        source = loop.iter
+        is_range = isinstance(source, _ast.Call) and isinstance(source.func, _ast.Name) and source.func.id == 'range'
+        role = 'narapy_loop_count' if is_range else 'narapy_iterator'
+        for name in _ast.walk(loop.target):
+            if isinstance(name, _ast.Name) and isinstance(name.ctx, _ast.Store):
+                roles[name] = role
+    return roles
+
+
 def _narapy_single_type(script, line, col):
     try:
         # jedi は 1 つの Script で推論できる回数に上限があり、長いコードの後半が出なくなるので、毎回戻す
@@ -169,8 +184,9 @@ def _narapy_type_labels(source):
     labels = []
     _narapy_strict = True
     try:
+        roles = _narapy_loop_targets(tree)
         for node in _narapy_targets(tree):
-            inferred = _narapy_resolve(node, flow, infer)
+            inferred = roles.get(node) or _narapy_resolve(node, flow, infer)
             if inferred is None:
                 continue
             col = len(head_of(node).encode('utf-16-le')) // 2 + 1

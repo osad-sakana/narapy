@@ -43,7 +43,6 @@ describe('型の推論', () => {
     ['x = input()', 'str'],
     ['x = int(input())', 'int'],
     ['class Dog:\n    pass\np = Dog()', 'Dog'],
-    ['for i in range(3):', 'int'],
     ['n = 3\nx = n / 2', 'float'],
     [`${PRICE}x = price + 1`, 'int'],
     [`${PRICE}x = price * 2`, 'int'],
@@ -136,6 +135,20 @@ describe('ループの中と None', () => {
     py.globals.set('_code', 'def f(name):\n    s = "a: " + name\n    s.')
     const names = py.runPython('import jedi\n",".join(c.name for c in jedi.Script(code=_code).complete(3, 6))') as string
     expect(names.split(',')).toContain('upper')
+  })
+})
+
+describe('ループ変数', () => {
+  const found = (source: string): string[] =>
+    (run(source).labels ?? []).map((l) => `${l.line}:${l.name}=${l.type}`)
+
+  it('range なら回数、それ以外はイテレータ。使う箇所は型のまま', () => {
+    expect(found('for i in range(3):\n    print(i)')).toEqual(['1:i=narapy_loop_count', '2:i=int'])
+    expect(found('for c in "ab":\n    print(c)')).toEqual(['1:c=narapy_iterator', '2:c=str'])
+  })
+  it('複数の変数と内包表記も同じ', () => {
+    expect(found('for k, v in zip("a", "b"):\n    pass')).toEqual(['1:k=narapy_iterator', '1:v=narapy_iterator'])
+    expect(found('[j for j in range(2)]')).toContain('1:j=narapy_loop_count')
   })
 })
 

@@ -9,6 +9,11 @@ describe('parseTypeLabelsResult', () => {
     const labels = [label, { ...label, type: 'a"}' }, { ...label, endCol: 1 }, null]
     expect(parseTypeLabelsResult({ status: 'ok', labels })).toEqual({ status: 'ok', labels: [label], partial: false })
   })
+  it('タプルの中身つきの型は通す', () => {
+    const tuple = { ...label, type: 'tuple(int,str)' }
+    expect(parseTypeLabelsResult({ status: 'ok', labels: [tuple] })).toMatchObject({ labels: [tuple] })
+    expect(typeName('tuple(int,str,dict)')).toBe('タプル(整数, 文字列, dict)')
+  })
   it('知らない形は null', () => {
     expect(parseTypeLabelsResult(null)).toBeNull()
     expect(parseTypeLabelsResult({ status: 'x' })).toBeNull()

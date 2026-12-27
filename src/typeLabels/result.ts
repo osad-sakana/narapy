@@ -15,9 +15,11 @@ export type TypeLabelsResult =
   | { status: 'timeout' }
   | { status: 'superseded' }
 
-const TYPE_MAX_CHARS = 40
+const TYPE_MAX_CHARS = 120
 // CSS の content に入れるので、識別子の形だけを通す
-const TYPE_NAME = /^[\p{L}_][\p{L}\p{N}_]*$/u
+const IDENT = '[\\p{L}_][\\p{L}\\p{N}_]*'
+// 型名か、「型名(型名,型名)」（タプルの中身）
+const TYPE_NAME = new RegExp(`^${IDENT}(\\(${IDENT}(,${IDENT})*\\))?$`, 'u')
 
 function isPositiveInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1

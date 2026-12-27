@@ -80,7 +80,7 @@ export const CONTEXT_MARKS = {
   asWith: mark('flow', 'として使う'),
   asExcept: mark('error', 'として受け取る'),
   asCase: mark('branch', 'として受け取る'),
-  from: mark('module', 'から'),
+  from: mark('module', '次から'),
   fromRaise: mark('error', '原因は'),
   yield: mark('flow', '1つずつ返す'),
   yieldFrom: mark('flow', '中身を順に返す'),

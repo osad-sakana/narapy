@@ -112,6 +112,36 @@ def _narapy_loop_roles(tree, places):
     return roles
 
 
+# これより要素が多いタプルは、ラベルが長くなるので中身を出さない
+_NARAPY_TUPLE_MAX = 4
+
+
+def _narapy_tuple_items(name):
+    """タプルの中身の型。1 つでも決まらなければ None（中身を出さない）"""
+    try:
+        values = list(name._name.infer())
+        if len(values) != 1 or getattr(values[0], 'array_type', None) != 'tuple':
+            return None
+        # `tuple[int, ...]` のような注釈は要素数が分からないので、書かれたタプルだけを対象にする
+        if type(values[0]).__name__ != 'SequenceLiteralValue':
+            return None
+        items = []
+        for lazy in values[0].py__iter__():
+            found = list(lazy.infer())
+            kinds = {v.name.string_name for v in found}
+            if len(kinds) != 1 or any(v.is_class() or v.is_function() or v.is_module() for v in found):
+                return None
+            kind = kinds.pop()
+            if kind == 'int' and not _NARAPY_JEDI_PATCHED:
+                return None
+            items.append('None' if kind == 'NoneType' else kind)
+            if len(items) > _NARAPY_TUPLE_MAX:
+                return None
+        return items or None
+    except Exception:
+        return None
+
+
 def _narapy_single_type(script, line, col):
     try:
         # jedi は 1 つの Script で推論できる回数に上限があり、長いコードの後半が出なくなるので、毎回戻す
@@ -126,6 +156,10 @@ def _narapy_single_type(script, line, col):
     if len(names) != 1:
         return None
     name = names.pop()
+    if name == 'tuple':
+        items = [_narapy_tuple_items(n) for n in found]
+        if items[0] and all(i == items[0] for i in items):
+            return 'tuple(%s)' % ','.join(items[0])
     if name == 'int' and not _NARAPY_JEDI_PATCHED:
         return None
     return 'None' if name == 'NoneType' else name

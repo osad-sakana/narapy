@@ -9,7 +9,10 @@ const JA_TYPE_NAMES = new Map([
   ['narapy_iterator', 'イテレータ'],
 ])
 
-/** 表示する型名。よく使う型は日本語にし、ほかはそのまま出す */
+const translate = (type: string): string => JA_TYPE_NAMES.get(type) ?? type
+
+/** 表示する型名。よく使う型は日本語にし、ほかはそのまま出す。`tuple(int,str)` は中身も訳す */
 export function typeName(type: string): string {
-  return JA_TYPE_NAMES.get(type) ?? type
+  const [head, items] = type.replace(/\)$/, '').split('(')
+  return items === undefined ? translate(head) : `${translate(head)}(${items.split(',').map(translate).join(', ')})`
 }

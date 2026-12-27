@@ -152,7 +152,7 @@ describe('例外・インポート・流れ', () => {
   })
   it('import / from / as', () => {
     expect(labeled('import a as b')).toEqual(['import=モジュールを読み込む', 'as=別名'])
-    expect(labeled('from a import b as c')).toEqual(['from=から', 'import=モジュールを読み込む', 'as=別名'])
+    expect(labeled('from a import b as c')).toEqual(['from=次から', 'import=モジュールを読み込む', 'as=別名'])
   })
   it('with … as', () => {
     expect(labeled('with open(f) as g:\n    pass')).toEqual(['with=後始末つきで使う', 'as=として使う', 'pass=何もしない'])
@@ -182,7 +182,7 @@ describe('演算子', () => {
   })
   it('二項の * と、import * には付けない', () => {
     expect(labeled('x = a * b')).toEqual(['==代入'])
-    expect(labeled('from a import *')).toEqual(['from=から', 'import=モジュールを読み込む'])
+    expect(labeled('from a import *')).toEqual(['from=次から', 'import=モジュールを読み込む'])
   })
 })
 

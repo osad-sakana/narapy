@@ -3,6 +3,7 @@ import { describeCompletion } from './completionLabel'
 import { describeOrigin } from './completionOrigin'
 import { lookupJaDoc } from './jaDocs'
 import type { CompletionWorkerOut, RawCompletion } from './completionMeta'
+import type { SourceFile } from '../lib/projectFiles'
 import { createFormatRequester } from '../format/requester'
 import type { FormatResult } from '../format/result'
 import { createLintRequester } from '../lint/requester'
@@ -157,7 +158,7 @@ export function queryWorker(
   return new Promise((resolve) => {
     const timer = setTimeout(() => settleQuery(id, null), QUERY_TIMEOUT_MS)
     queries.set(id, { resolve, timer })
-    getOrCreateWorker().postMessage({
+    postToWorker({
       type, id, code, line: position.lineNumber, col: position.column - 1,
     })
   })
@@ -170,7 +171,7 @@ const FORMAT_TIMEOUT_MS = 30_000
 const FORMAT_MAX_CHARS = 50_000
 const formatRequester = createFormatRequester({
   nextId: () => ++nextId,
-  post: (message) => getOrCreateWorker().postMessage(message),
+  post: (message) => postToWorker(message),
   timeoutMs: FORMAT_TIMEOUT_MS,
   maxChars: FORMAT_MAX_CHARS,
 })
@@ -179,7 +180,7 @@ const formatRequester = createFormatRequester({
 const LINT_TIMEOUT_MS = 5_000
 const lintRequester = createLintRequester({
   nextId: () => ++nextId,
-  post: (message) => getOrCreateWorker().postMessage(message),
+  post: (message) => postToWorker(message),
   timeoutMs: LINT_TIMEOUT_MS,
   maxChars: CODE_MAX_CHARS,
 })
@@ -188,7 +189,7 @@ const lintRequester = createLintRequester({
 const DIAGNOSE_TIMEOUT_MS = 5_000
 const diagnoseRequester = createDiagnoseRequester({
   nextId: () => ++nextId,
-  post: (message) => getOrCreateWorker().postMessage(message),
+  post: (message) => postToWorker(message),
   timeoutMs: DIAGNOSE_TIMEOUT_MS,
   maxChars: CODE_MAX_CHARS,
 })
@@ -197,7 +198,7 @@ const diagnoseRequester = createDiagnoseRequester({
 const NAMES_TIMEOUT_MS = 5_000
 const nameMarksRequester = createNameMarksRequester({
   nextId: () => ++nextId,
-  post: (message) => getOrCreateWorker().postMessage(message),
+  post: (message) => postToWorker(message),
   timeoutMs: NAMES_TIMEOUT_MS,
   maxChars: CODE_MAX_CHARS,
 })
@@ -206,10 +207,31 @@ const nameMarksRequester = createNameMarksRequester({
 const TYPES_TIMEOUT_MS = 10_000
 const typeLabelsRequester = createTypeLabelsRequester({
   nextId: () => ++nextId,
-  post: (message) => getOrCreateWorker().postMessage(message),
+  post: (message) => postToWorker(message),
   timeoutMs: TYPES_TIMEOUT_MS,
   maxChars: CODE_MAX_CHARS,
 })
+
+let sourceFiles: () => readonly SourceFile[] = () => []
+// Worker に最後に送った内容。同じなら送り直さない
+let sentFiles = '[]'
+
+/** 別ファイルに分けた関数やクラスも推論できるように、エクスプローラーの .py を渡してもらう */
+export function setSourceFilesProvider(provider: () => readonly SourceFile[]): void {
+  sourceFiles = provider
+}
+
+// postMessage は順に届くので、要求の直前に送れば、その要求は新しいファイルで処理される
+function postToWorker(message: object): void {
+  const target = getOrCreateWorker()
+  const files = sourceFiles()
+  const serialized = JSON.stringify(files)
+  if (serialized !== sentFiles) {
+    sentFiles = serialized
+    target.postMessage({ type: 'files', files })
+  }
+  target.postMessage(message)
+}
 
 // pending エントリをタイマーごとキャンセルして静的候補で解決する
 function evictEntry(id: number): void {
@@ -232,6 +254,7 @@ function handleWorkerFailure(): void {
   worker?.terminate()
   worker = null
   workerReady = false
+  sentFiles = '[]'
 }
 
 function getOrCreateWorker(): Worker {
@@ -322,7 +345,7 @@ export function requestTypeLabels(code: string): Promise<TypeLabelsResult> {
 // import が書かれたら、補完の要求を待たずにそのパッケージの読み込みを Worker に頼む
 export function preloadImports(code: string, cursorLine: number): void {
   if (code.length > CODE_MAX_CHARS) return
-  getOrCreateWorker().postMessage({ type: 'preload', code, line: cursorLine })
+  postToWorker({ type: 'preload', code, line: cursorLine })
 }
 
 export function registerPythonCompletion(): monaco.IDisposable {
@@ -379,7 +402,7 @@ export function registerPythonCompletion(): monaco.IDisposable {
           },
         })
 
-        getOrCreateWorker().postMessage({ type: 'complete', id, code, line, col })
+        postToWorker({ type: 'complete', id, code, line, col })
       })
     },
   })

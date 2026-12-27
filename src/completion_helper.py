@@ -5,6 +5,14 @@ import importlib as _importlib, jedi as _jedi, json as _json, re as _re, time as
 _META_BUDGET_SEC = 0.3
 _AFTER_DOT = _re.compile(r'\.\s*\w*$')
 
+# エクスプローラーの別ファイルを置く場所（completion.worker.ts の PROJECT_DIR と同じ）
+_NARAPY_PROJECT_DIR = '/narapy_project'
+
+
+def _narapy_script(source):
+    project = _jedi.Project(_NARAPY_PROJECT_DIR, added_sys_path=[_NARAPY_PROJECT_DIR])
+    return _jedi.Script(code=source, project=project)
+
 
 def _parent(name):
     try:
@@ -37,7 +45,7 @@ def _owner(c, after_dot):
 
 def _complete(source, line, col):
     try:
-        comps = _jedi.Script(code=source).complete(line, col)
+        comps = _narapy_script(source).complete(line, col)
         lines = source.split('\n')
         head = lines[line - 1][:col] if 0 < line <= len(lines) else ''
         after_dot = bool(_AFTER_DOT.search(head))
@@ -69,7 +77,7 @@ _BOUND_SELF = _re.compile(r'\((self|cls)(, |\))')
 
 def _hover(source, line, col):
     try:
-        script = _jedi.Script(code=source)
+        script = _narapy_script(source)
         names = script.help(line, col)
         if not names:
             return 'null'
@@ -103,7 +111,7 @@ def _hover(source, line, col):
 
 def _signature(source, line, col):
     try:
-        sigs = _jedi.Script(code=source).get_signatures(line, col)
+        sigs = _narapy_script(source).get_signatures(line, col)
         if not sigs:
             return 'null'
         shown = sigs[:_SIGNATURES_MAX]

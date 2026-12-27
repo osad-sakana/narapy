@@ -162,6 +162,19 @@ describe('ループ変数', () => {
   })
 })
 
+describe('別ファイル', () => {
+  it('分けたファイルのクラスと関数の型も出る。sys.path は変えない', () => {
+    py.FS.mkdirTree('/narapy_project/pkg')
+    py.FS.writeFile('/narapy_project/player.py', 'class Player:\n    pass\ndef speed():\n    return 5\n')
+    py.FS.writeFile('/narapy_project/pkg/item.py', 'class Item:\n    pass\n')
+    // Worker はファイルを書いた後に _refresh_modules() で同じことをする
+    py.runPython('import importlib, jedi; importlib.invalidate_caches(); jedi.cache.clear_time_caches(True)')
+    const source = 'from player import Player, speed\nfrom pkg.item import Item\np = Player()\ns = speed()\ni = Item()'
+    expect((run(source).labels ?? []).map((l) => l.type)).toEqual(['Player', 'int', 'Item'])
+    expect(py.runPython('import sys; "/narapy_project" in sys.path')).toBe(false)
+  })
+})
+
 describe('長いコード', () => {
   it('後半の行にも出る（jedi の推論回数の上限に当たらない）', () => {
     const block = (i: number): string =>

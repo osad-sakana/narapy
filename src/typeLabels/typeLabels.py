@@ -7,6 +7,8 @@ from jedi.inference.base_value import NO_VALUES as _NO_VALUES
 # 変数（代入する箇所と使う箇所）の型を jedi で推論する。学習用なので、間違った型を出すより何も出さない側に倒す。
 _NARAPY_TYPE_MAX = 1000
 _NARAPY_TYPE_BUDGET_SEC = 1.0
+# エクスプローラーの別ファイルを置く場所（completion.worker.ts の PROJECT_DIR と同じ）
+_NARAPY_PROJECT_DIR = '/narapy_project'
 _NARAPY_ARITHMETIC = {'+', '-', '*', '/', '//', '%', '**'}
 
 
@@ -222,7 +224,7 @@ def _narapy_type_labels(source):
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return _json.dumps({'status': 'syntax_error'})
     lines = source.split('\n')
-    script = _jedi.Script(code=source)
+    script = _jedi.Script(code=source, project=_jedi.Project(_NARAPY_PROJECT_DIR, added_sys_path=[_NARAPY_PROJECT_DIR]))
     deadline = _time.monotonic() + _NARAPY_TYPE_BUDGET_SEC
     cache = {}
 

@@ -10,17 +10,20 @@ import { parseCompletionItems, type CompletionWorkerOut } from './editor/complet
 import { memoizeRetryable } from './lib/memoizeRetryable'
 import { AUTOPEP8_REQUIREMENTS, FORMAT_PY } from './format/formatModule'
 import { RETRY_AFTER_MS, selectFreshModules } from './editor/importScan'
+import { isSafeSourcePath, type SourceFile } from './lib/projectFiles'
+import { syncFiles, type FsLike } from './pygame/fsSync'
 
 type RequestType = 'complete' | 'hover' | 'signature'
 type QueryMessage = { type: RequestType; id: number; code: string; line: number; col: number }
 type FormatMessage = { type: 'format'; id: number; code: string }
 // import の先読み。応答は返さない（読み込みは背景で進む）
 type PreloadMessage = { type: 'preload'; code: string; line: number }
+type FilesMessage = { type: 'files'; files: SourceFile[] }
 type LintMessage = { type: 'lint'; id: number; code: string }
 type NamesMessage = { type: 'names'; id: number; code: string }
 type TypesMessage = { type: 'types'; id: number; code: string }
 type DiagnoseMessage = { type: 'diagnose'; id: number; code: string }
-type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | TypesMessage | DiagnoseMessage | PreloadMessage
+type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | TypesMessage | DiagnoseMessage | PreloadMessage | FilesMessage
 
 // 呼び出す Python 関数名は固定の対応表から選ぶ（メッセージ由来の文字列を実行に使わない）
 const PY_FUNCTIONS: Record<RequestType, string> = {
@@ -55,6 +58,7 @@ interface PyodideInterface {
   loadPackage: (names: string | string[], options?: LoadPackageOptions) => Promise<void>
   loadPackagesFromImports: (code: string, options?: LoadPackageOptions) => Promise<void>
   globals: { set: (key: string, value: unknown) => void }
+  FS: FsLike
 }
 
 interface PyodideModule {
@@ -186,6 +190,27 @@ function isPreloadMessage(msg: InMessage): msg is PreloadMessage {
   )
 }
 
+// jedi が別ファイルの中身を読む場所（completion_helper.py・typeLabels.py の _NARAPY_PROJECT_DIR と同じ）。
+// sys.path には入れないので、Worker 自身の import がユーザーのファイルに置き換わることはない
+const PROJECT_DIR = '/narapy_project'
+let writtenFiles: ReadonlySet<string> = new Set()
+
+function isFilesMessage(msg: InMessage): msg is FilesMessage {
+  return msg.type === 'files' && Array.isArray(msg.files)
+    && msg.files.every((f) => typeof f?.path === 'string' && typeof f.data === 'string' && isSafeSourcePath(f.path))
+}
+
+async function handleFiles({ files }: FilesMessage): Promise<void> {
+  try {
+    await getInit()
+    if (!pyodide) return
+    writtenFiles = syncFiles(pyodide.FS, PROJECT_DIR, writtenFiles, files, [])
+    pyodide.runPython('_refresh_modules()')
+  } catch {
+    // 書けなくても、表示中のファイルだけでの推論は続けられる
+  }
+}
+
 function isFormatMessage(msg: InMessage): msg is FormatMessage {
   return msg.type === 'format' && isValidId(msg.id) && typeof msg.code === 'string'
 }
@@ -289,6 +314,10 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
 
   // ランタイムでメッセージ構造を検証することで型アサーション由来の不正入力を防ぐ
   if (!msg) return
+  if (isFilesMessage(msg)) {
+    await handleFiles(msg)
+    return
+  }
   if (isFormatMessage(msg)) {
     await handleFormat(msg)
     return

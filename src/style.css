@@ -406,8 +406,8 @@
 .narapy-name-mutable { text-decoration-style: dotted; text-decoration-color: var(--color-code-func); }
 /* モジュール名は、下線を使わず薄い緑の下地だけ（import のチップと同じ緑） */
 .narapy-name-module { text-decoration-line: none; background: color-mix(in srgb, #59c059 18%, transparent); border-radius: 3px; }
-/* 関数の引数は薄い紫の下地（変数のチップと同じ紫）。再代入の点線とは重ねて出る */
-.narapy-name-param { background: color-mix(in srgb, #9966ff 18%, transparent); border-radius: 3px; }
+/* 関数の引数は水色の下地（暗い背景でも沈まない色）。再代入の点線とは重ねて出る */
+.narapy-name-param { background: color-mix(in srgb, #38bdf8 30%, transparent); border-radius: 3px; }
 .narapy-name-param:not(.narapy-name-mutable):not(.narapy-name-function) { text-decoration-line: none; }
 /* 種類ごとの色。インデント構造パネルの色（indentViz/style.ts の TYPE_COLORS）と同じ。
    src/syntaxChips/chipColors.ts の CHIP_RECIPES と同じ値（chipColors.test.ts がずれを検出する）。

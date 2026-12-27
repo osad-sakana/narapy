@@ -146,6 +146,24 @@ describe('def の後のスペース忘れ', () => {
   })
 })
 
+describe('コロン忘れのカード', () => {
+  it('コメントではなく、コードの末尾を指す', () => {
+    const source = 'for i in range(3)  # c\n    pass'
+    const result = parseDiagnoseResult(diagnose(source))
+    const [item] = toProblemItems(result?.status === 'ok' ? result.diagnostics : [], source.split('\n'))
+    expect(item).toMatchObject({ col: 17, endCol: 18, fix: { text: 'for i in range(3):  # c' } })
+  })
+})
+
+describe('字下げのカード', () => {
+  it('行頭の空白を指す', () => {
+    const source = 'if 1:\n        a = 1\n    b = 2'
+    const result = parseDiagnoseResult(diagnose(source))
+    const [item] = toProblemItems(result?.status === 'ok' ? result.diagnostics : [], source.split('\n'))
+    expect(item).toMatchObject({ line: 3, col: 1, endCol: 5, reference: 1, showIndent: true })
+  })
+})
+
 describe('未定義の名前', () => {
   it('綴りミスは候補つきで出す', () => {
     const r = diagnose('pritn("a")')

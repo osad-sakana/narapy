@@ -92,8 +92,16 @@ function describeCallArguments(d: Diagnostic): Described {
 }
 
 // Python が指すのは行末のコロンなどなので、def のスペース忘れは書き間違えた部分を指し直す
-function spanOf(d: Diagnostic): Pick<Diagnostic, 'line' | 'col' | 'endLine' | 'endCol'> {
+// : 忘れは、コメントがあるとコメントを指されるので、コードの末尾を指し直す
+function spanOf(d: Diagnostic, lines: readonly string[]): Pick<Diagnostic, 'line' | 'col' | 'endLine' | 'endCol'> {
   const { line, col, endLine, endCol } = d
+  const { fix, showIndent } = d.kind === 'syntax' ? describe(d, lines) : { fix: undefined, showIndent: false }
+  if (fix) return { line, col: fix.start, endLine: line, endCol: fix.start + 1 }
+  // 字下げのエラーは行末などを指されるので、行頭の空白を指し直す
+  if (showIndent) {
+    const width = lines[line - 1]?.match(/^[ \t]*/)?.[0].length ?? 0
+    return { line, col: 1, endLine: line, endCol: Math.max(width, 1) + 1 }
+  }
   const found = d.sourceLine === undefined ? null : findMissingDefSpace(d.msg ?? '', d.sourceLine)
   return found ? { line, col: found.start + 1, endLine: line, endCol: found.end + 1 } : { line, col, endLine, endCol }
 }
@@ -117,7 +125,7 @@ export function toProblemItems(diagnostics: readonly Diagnostic[], lines: readon
     severity: d.severity,
     code: BADGES[d.kind],
     ...describeForCard(d, lines),
-    ...spanOf(d),
+    ...spanOf(d, lines),
   }))
 }
 
@@ -128,7 +136,7 @@ export function toDiagnoseMarkers(
   lines: readonly string[] = [],
 ): LintMarker[] {
   return diagnostics.map(d => {
-    const span = spanOf(d)
+    const span = spanOf(d, lines)
     return {
       severity: d.severity === 'error' ? severities.error : severities.warning,
       message: buildDiagnosticMessage(d, lines),

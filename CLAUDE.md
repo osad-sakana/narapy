@@ -32,8 +32,8 @@ narapy/
 │   ├── syntaxChips/        # 構文ハイライト（予約語・記号のチップ＋日本語ラベル。tokenize→scan は DOM/Monaco に触れない純粋関数、Monaco 接続は controller.ts。対象語の網羅は coverage.ts と coverage.test.ts、色は chipColors.ts と style.css の `.narapy-chip-*`（ずれると test が落ちる）。ラベルの重なりは labelOverlap.ts で見積もって省く）
 │   ├── names/              # 名前の下線（書き換えられる値＝点線／関数＝実線）。スコープ解決は nameMarks.py（補完Workerの Pyodide で ast を使う）、結果は requester/result/controller。構文エラー時は前の下線を残す
 │   ├── inputHint/          # 入力中のヒント（いま書くものを吹き出しで出す。kururi のプレイグラウンドと同じ発想。hint.ts は行頭からカーソルまでを見る純粋関数、Monaco 接続は widget.ts。syntaxChips/controller.ts が isActive を渡して構文ハイライトと連動）
-│   ├── lint/               # () 付け忘れ警告（Python ast を補完Workerで実行→Monaco黄色波線＋実行ログ。講師モードではOFF。issue #93）
-│   ├── problems/           # 実行ログ上の問題カード（Kururi風。何が／原因／直し方の3段＋コード抜粋）。problemView は純粋関数、DOM は problemPanel.ts。入力中の診断（lint/diagnose*）と実行時エラー（runner/log.ts）の両方が使う。原因文は runner/errorReasons.ts
+│   ├── lint/               # 字下げの間違いで def が別の場所にある推測（misplacedDef.py。実行前の結果を runner/runHints.ts で実行時エラーにも使う）、() 付け忘れ警告（Python ast を補完Workerで実行→Monaco黄色波線＋実行ログ。講師モードではOFF。issue #93）
+│   ├── problems/           # エラー行を見て具体的な説明を作る syntaxAdvice / indentAdvice（入力中と実行時で共有）と、実行ログ上の問題カード（Kururi風。何が／原因／直し方の3段＋コード抜粋）。problemView は純粋関数、DOM は problemPanel.ts。入力中の診断（lint/diagnose*）と実行時エラー（runner/log.ts）の両方が使う。原因文は runner/errorReasons.ts
 │   ├── fileio/             # .narapy / .exercise プロジェクト入出力
 │   ├── exercise/           # 演習(.exercise)の読込検知・問題文表示・採点結果表示（詳細はdocs/exercise-format.md）
 │   ├── urlload/            # URLの #code= / #project= / ?project=<URL> 読み込み

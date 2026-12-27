@@ -101,6 +101,7 @@ describe('関数（実線）', () => {
     expect(marks('raise ValueError("x")')).toEqual([])
     expect(marks('foo(1)')).toEqual([])
     expect(marks('from m import *\nprint(1)')).toEqual(['1:m=M'])
+    expect(marks('from m import x\nx = 1\nshow(x)')).toEqual(['1:m=M', '1:x=M'])
   })
   it('日本語の名前・文字列のあとでも列がずれない', () => {
     expect(marks('名前 = "あ"; x = 1\nx = 2')).toEqual(['1:x=m', '2:x=m'])
@@ -163,9 +164,10 @@ describe('モジュール名（薄い下地）', () => {
     expect(marks('import numpy as np\nnp.pi')).toEqual(['1:numpy=M', '1:np=M', '2:np=M'])
     expect(marks('import os.path, sys')).toEqual(['1:os.path=M', '1:sys=M'])
   })
-  it('from は後ろのモジュール名だけ。読み込んだ中身には付けない', () => {
-    expect(marks('from turtle import Turtle\nTurtle()')).toEqual(['1:turtle=M'])
-    expect(marks('from .util import f')).toEqual(['1:util=M'])
+  it('from はモジュール名と、読み込んだ名前（別名と使用箇所も）', () => {
+    expect(marks('from turtle import Turtle\nTurtle()')).toEqual(['1:turtle=M', '1:Turtle=M', '2:Turtle=M'])
+    expect(marks('from .util import f as g, h\ng()')).toEqual(['1:util=M', '1:f=M', '1:g=M', '1:h=M', '2:g=M'])
+    expect(marks('from m import (\n    a,\n    b,\n)')).toEqual(['1:m=M', '2:a=M', '3:b=M'])
   })
   it('別の値を代入し直した名前の使用には付けない', () => {
     expect(marks('import x\nx = 1\nshow(x)')).toEqual(['1:x=M'])

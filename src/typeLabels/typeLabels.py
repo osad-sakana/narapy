@@ -17,6 +17,18 @@ def _narapy_int_like(value):
         return False
 
 
+# 「不明にする」規則は補完の候補を減らすので、型名を出す推論の間だけ有効にする
+_narapy_strict = False
+
+
+def _narapy_non_negative(value):
+    try:
+        number = value.get_safe_value(default=None)
+    except Exception:
+        return False
+    return isinstance(number, int) and number >= 0
+
+
 def _narapy_patch_jedi():
     """jedi は `int * float` を左辺だけ見て int と推論するので、右辺の逆演算を使うように直す。
     片方の型が分からない四則演算は、もう片方の型にせず「不明」にする。直せなければ False"""
@@ -36,11 +48,14 @@ def _narapy_patch_jedi():
             if name is None:
                 return _NO_VALUES
             return right.py__getattribute__(name).execute_with_values(left)
+        # int ** 負の数は float になる
+        if _narapy_strict and op == '**' and _narapy_int_like(left) and not _narapy_non_negative(right):
+            return _NO_VALUES
         return part(state, context, left, operator, right)
 
     def patched_whole(context, left_values, operator, right_values):
         op = str(getattr(operator, 'value', operator))
-        if op in _NARAPY_ARITHMETIC and not (left_values and right_values):
+        if _narapy_strict and op in _NARAPY_ARITHMETIC and not (left_values and right_values):
             return _NO_VALUES
         return whole(context, left_values, operator, right_values)
 
@@ -79,26 +94,90 @@ def _narapy_single_type(script, line, col):
     return 'None' if name == 'NoneType' else name
 
 
+class _NarapyFlow(_ast.NodeVisitor):
+    """名前ごとに、どのスコープのどのループの中にあるかを集める"""
+
+    def __init__(self):
+        self.scope = None
+        self.loops = ()
+        self.places = {}  # Name ノード -> (スコープ, 外側のループ)
+        self.stores = {}  # (スコープ, 名前) -> 代入の Name ノード
+
+    def visit_Name(self, node):
+        self.places[node] = (self.scope, self.loops)
+        if isinstance(node.ctx, _ast.Store):
+            self.stores.setdefault((self.scope, node.id), []).append(node)
+
+    def visit_scope(self, node):
+        outer = self.scope, self.loops
+        self.scope, self.loops = node, ()
+        self.generic_visit(node)
+        self.scope, self.loops = outer
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = visit_Lambda = visit_scope
+
+    def visit_loop(self, node):
+        outer = self.loops
+        self.loops = outer + (node,)
+        self.generic_visit(node)
+        self.loops = outer
+
+    visit_For = visit_AsyncFor = visit_While = visit_loop
+
+
+def _narapy_resolve(node, flow, infer):
+    """jedi はループの後ろの代入や、型の分からない分岐を黙って捨てるので、代入側と突き合わせる"""
+    found = infer(node)
+    if found is None:
+        return None
+    scope, loops = flow.places[node]
+    stores = flow.stores.get((scope, node.id), [])
+    if found == 'None':
+        others = stores
+    elif isinstance(node.ctx, _ast.Load):
+        others = [s for s in stores if any(loop in flow.places[s][1] for loop in loops)]
+    else:
+        others = []
+    return found if all(infer(other) == found for other in others) else None
+
+
 def _narapy_type_labels(source):
+    global _narapy_strict
     source = source.replace('\r\n', '\n').replace('\r', '\n')
     try:
         tree = _ast.parse(source)
+        flow = _NarapyFlow()
+        flow.visit(tree)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return _json.dumps({'status': 'syntax_error'})
     lines = source.split('\n')
     script = _jedi.Script(code=source)
     deadline = _time.monotonic() + _NARAPY_TYPE_BUDGET_SEC
-    labels = []
-    for node in _narapy_targets(tree):
-        if _time.monotonic() >= deadline:
-            break
+    cache = {}
+
+    def head_of(node):
         # ast の列は UTF-8 のバイト、jedi は文字数、Monaco は UTF-16（1 始まり）
-        head = lines[node.lineno - 1].encode('utf-8')[:node.col_offset].decode('utf-8', 'ignore')
-        inferred = _narapy_single_type(script, node.lineno, len(head))
-        if inferred is None:
-            continue
-        col = len(head.encode('utf-16-le')) // 2 + 1
-        labels.append({'line': node.lineno, 'col': col,
-                       'endCol': col + len(node.id.encode('utf-16-le')) // 2,
-                       'name': node.id, 'type': inferred})
-    return _json.dumps({'status': 'ok', 'labels': labels})
+        return lines[node.lineno - 1].encode('utf-8')[:node.col_offset].decode('utf-8', 'ignore')
+
+    def infer(node):
+        if node not in cache:
+            # 時間切れの後は不明にする（突き合わせができないものも出さない）
+            late = _time.monotonic() >= deadline
+            cache[node] = None if late else _narapy_single_type(script, node.lineno, len(head_of(node)))
+        return cache[node]
+
+    labels = []
+    _narapy_strict = True
+    try:
+        for node in _narapy_targets(tree):
+            inferred = _narapy_resolve(node, flow, infer)
+            if inferred is None:
+                continue
+            col = len(head_of(node).encode('utf-16-le')) // 2 + 1
+            labels.append({'line': node.lineno, 'col': col,
+                           'endCol': col + len(node.id.encode('utf-16-le')) // 2,
+                           'name': node.id, 'type': inferred})
+    finally:
+        _narapy_strict = False
+    # 初回は解析に時間がかかり途中で切れることがあるので、呼び出し側がもう一度頼めるように知らせる
+    return _json.dumps({'status': 'ok', 'labels': labels, 'partial': _time.monotonic() >= deadline})

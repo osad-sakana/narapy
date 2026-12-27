@@ -107,6 +107,36 @@ describe('使う箇所', () => {
   })
 })
 
+describe('ループの中と None', () => {
+  /** 指定の行の、その名前に出た型すべて */
+  const typesAt = (source: string, line: number, name: string): string[] =>
+    (run(source).labels ?? []).filter((l) => l.line === line && l.name === name).map((l) => l.type)
+
+  it.each([
+    ['total = 0\nfor p in [1.5, 2.5]:\n    total = total + p', 3, 'total', ['int']],
+    ['x = 0\nfor p in [1.5]:\n    print(x)\n    x += p', 3, 'x', ['int']],
+    ['ans = None\nwhile ans != "q":\n    ans = input()', 2, 'ans', ['None']],
+    ['def find(items):\n    found = None\n    for v in items:\n        if v > 1:\n            found = v\n    return found', 6, 'found', ['None']],
+    ['x = 10 ** -2\nprint(x)', 2, 'x', ['int']],
+  ])('%j の %i 行目の %s に誤った型を出さない', (source, line, name, wrong) => {
+    for (const type of wrong) expect(typesAt(source, line, name)).not.toContain(type)
+  })
+
+  it('型の変わらないカウンタは、ループの中でも出る', () => {
+    expect(typesAt('i = 0\nwhile i < 3:\n    i += 1', 2, 'i')).toEqual(['int'])
+  })
+  it('再帰関数があっても結果を返す', () => {
+    const source = 'def fact(n):\n    return 1 if n < 2 else n * fact(n - 1)\nx = fact(3)'
+    expect(run(source).status).toBe('ok')
+  })
+  it('型の推論のあとも、補完は片方が不明な文字列の候補を出す', () => {
+    run('x = 1')
+    py.globals.set('_code', 'def f(name):\n    s = "a: " + name\n    s.')
+    const names = py.runPython('import jedi\n",".join(c.name for c in jedi.Script(code=_code).complete(3, 6))') as string
+    expect(names.split(',')).toContain('upper')
+  })
+})
+
 describe('長いコード', () => {
   it('後半の行にも出る（jedi の推論回数の上限に当たらない）', () => {
     const block = (i: number): string =>

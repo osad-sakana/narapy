@@ -8,7 +8,7 @@ export interface TypeLabel {
 
 // ok 以外は表示を更新しない（前の表示を残す）
 export type TypeLabelsResult =
-  | { status: 'ok'; labels: readonly TypeLabel[] }
+  | { status: 'ok'; labels: readonly TypeLabel[]; partial: boolean }
   | { status: 'syntax_error' }
   | { status: 'unavailable' }
   | { status: 'too_large' }
@@ -37,5 +37,6 @@ export function parseTypeLabelsResult(value: unknown): TypeLabelsResult | null {
   const v = value as Record<string, unknown>
   if (v.status === 'syntax_error') return { status: 'syntax_error' }
   if (v.status !== 'ok' || !Array.isArray(v.labels)) return null
-  return { status: 'ok', labels: v.labels.map(parseLabel).filter((l): l is TypeLabel => l !== null) }
+  const labels = v.labels.map(parseLabel).filter((l): l is TypeLabel => l !== null)
+  return { status: 'ok', labels, partial: v.partial === true }
 }

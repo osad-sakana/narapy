@@ -7,7 +7,7 @@ describe('parseTypeLabelsResult', () => {
 
   it('形の違う項目と、CSS に入れられない型名は捨てる', () => {
     const labels = [label, { ...label, type: 'a"}' }, { ...label, endCol: 1 }, null]
-    expect(parseTypeLabelsResult({ status: 'ok', labels })).toEqual({ status: 'ok', labels: [label] })
+    expect(parseTypeLabelsResult({ status: 'ok', labels })).toEqual({ status: 'ok', labels: [label], partial: false })
   })
   it('知らない形は null', () => {
     expect(parseTypeLabelsResult(null)).toBeNull()

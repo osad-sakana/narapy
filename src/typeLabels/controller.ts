@@ -9,6 +9,7 @@ import { typeName } from './typeName'
 const DEBOUNCE_MS = 700
 const RETRY_MS = 2000
 const MAX_RETRIES = 6
+const MAX_PARTIAL_RETRIES = 2
 const MAX_NAMES = 300
 
 export interface TypeLabelsDeps {
@@ -61,7 +62,6 @@ export function initTypeLabels({ editor, isActive }: TypeLabelsDeps): { refresh:
       return
     }
     if (result.status === 'ok') {
-      retries = 0
       const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
       const chips = avoidLabelOverlap(source, syntaxChips(source), fontSize)
       const items = result.labels.map((l) => ({ ...l, label: typeName(l.type) }))
@@ -74,7 +74,11 @@ export function initTypeLabels({ editor, isActive }: TypeLabelsDeps): { refresh:
           },
         })),
       )
-    } else if ((result.status === 'timeout' || result.status === 'unavailable') && retries < MAX_RETRIES) {
+    }
+    // 途中で時間切れになった場合も、2 回目は jedi の解析が済んでいて先まで進むので、頼み直す
+    const failed = result.status === 'timeout' || result.status === 'unavailable'
+    const unfinished = result.status === 'ok' && result.partial && retries < MAX_PARTIAL_RETRIES
+    if ((failed && retries < MAX_RETRIES) || unfinished) {
       retries += 1
       arm(RETRY_MS)
     }

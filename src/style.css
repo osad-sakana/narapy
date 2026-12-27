@@ -347,6 +347,8 @@
   text-underline-offset: 4px;
   text-decoration-skip-ink: none;
 }
+/* 下線は関数の印なので、オブジェクトの作成には引かない */
+.narapy-note.narapy-chip-class { text-decoration: none; }
 /* 空の () のように 2 つのチップを 1 つの帯に見せる。つなぎ目側の枠線と角丸をなくす */
 .narapy-chip-join-start {
   border-top-right-radius: 0;

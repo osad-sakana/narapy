@@ -187,12 +187,11 @@ describe('演算子', () => {
 })
 
 describe('かっこ・区切り', () => {
-  it('かっこは灰色でラベルなし', () => {
-    expect(all('f(a)[0]{1}')).toEqual(['(:bracket', '):bracket', '[:bracket', ']:bracket', '{:bracket', '}:bracket'])
-  })
-  it('スライスの : だけ灰色。見出しの : や辞書の : には付けない', () => {
-    expect(all('xs[1:2]')).toEqual(['[:bracket', '::bracket', ']:bracket'])
-    expect(all('d = {1: 2}')).toEqual(['=:assign', '{:bracket', '}:bracket'])
+  it('かっこ・スライスの : にはチップを付けない', () => {
+    expect(all('f(a)[0]{1}')).toEqual([])
+    expect(all('xs[1:2]')).toEqual([])
+    expect(all('f()')).toEqual([])
+    expect(all('d = {}')).toEqual(['=:assign'])
     expect(all('x: int')).toEqual([])
   })
 })
@@ -240,26 +239,6 @@ describe('位置', () => {
   it('括弧内の改行・バックスラッシュ継続でも論理行が続く', () => {
     expect(labeled('x = (1 if a\n     else 2)')).toEqual(['==代入', 'if=なら', 'else=でなければ'])
     expect(labeled('x = 1 \\\n  if a else 2')).toEqual(['==代入', 'if=なら', 'else=でなければ'])
-  })
-})
-
-describe('空のかっこ', () => {
-  const joins = (source: string): Array<string | undefined> => syntaxChips(source).map((chip) => chip.join)
-
-  it('隣り合う () [] {} は 2 つのチップに join の印を付けて 1 つの帯に見せる', () => {
-    expect(all('f()')).toEqual(['(:bracket', '):bracket'])
-    expect(joins('f()')).toEqual(['start', 'end'])
-    expect(joins('x = []')).toEqual([undefined, 'start', 'end'])
-    expect(joins('d = {}')).toEqual([undefined, 'start', 'end'])
-  })
-
-  it('間に文字があるかっこは join しない', () => {
-    expect(joins('f(a)')).toEqual([undefined, undefined])
-    expect(joins('f( )')).toEqual([undefined, undefined])
-  })
-
-  it('異なる種類のかっこは join しない', () => {
-    expect(joins('f(]')).toEqual([undefined, undefined])
   })
 })
 

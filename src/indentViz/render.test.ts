@@ -66,7 +66,7 @@ describe('renderTree', () => {
   it('連なった節の色は先頭の文の色になる', () => {
     const root = render('for i in x:\n    pass\nelse:\n    pass')
     const c = root.querySelector<HTMLElement>('.viz-c')
-    expect(c?.style.getPropertyValue('--viz-color')).toBe('#ffab19')
+    expect(c?.style.getPropertyValue('--viz-color')).toBe('#14b8a6')
     expect(root.querySelectorAll('.viz-c')).toHaveLength(1)
   })
 

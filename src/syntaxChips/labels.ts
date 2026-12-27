@@ -3,7 +3,7 @@
  * Kururi と同じ働きの語は、同じ言い方にそろえている。
  */
 export type ChipKind =
-  | 'var' | 'function' | 'class' | 'branch' | 'loop' | 'logic' | 'compare' | 'assign' | 'bracket'
+  | 'var' | 'function' | 'class' | 'branch' | 'loop' | 'logic' | 'compare' | 'assign'
   | 'error' | 'module' | 'flow' | 'arith'
 
 export interface Chip {
@@ -12,10 +12,8 @@ export interface Chip {
   readonly startColumn: number
   readonly endColumn: number
   readonly kind: ChipKind
-  /** チップの上に常に出す日本語。かっこなど、出さないものは空文字 */
+  /** チップの上に常に出す日本語。for の in など、出さないものは空文字 */
   readonly label: string
-  /** 空の () [] {} のように、隣のチップと 1 つの帯に見せるときの、左側（start）か右側（end） */
-  readonly join?: 'start' | 'end'
   /** 構文ではない注記（関数の呼び出し）。下地のチップは付けず、ラベルと下線だけ出す */
   readonly note?: true
 }
@@ -82,8 +80,8 @@ export const CONTEXT_MARKS = {
   asCase: mark('branch', 'として受け取る'),
   from: mark('module', '次から'),
   fromRaise: mark('error', '原因は'),
-  yield: mark('flow', '1つずつ返す'),
-  yieldFrom: mark('flow', '中身を順に返す'),
+  yield: mark('function', '1つずつ返す'),
+  yieldFrom: mark('function', '中身を順に返す'),
   match: mark('branch', '場合分け'),
   case: mark('branch', '当てはまれば'),
   self: mark('class', '自分自身'),
@@ -99,12 +97,11 @@ export const CONTEXT_MARKS = {
   default: mark('assign', 'なければこの値'),
   callStatement: mark('function', '関数を実行'),
   newObject: mark('class', 'オブジェクトを作る'),
-  bracket: mark('bracket', ''),
 } as const satisfies Record<string, Mark>
 
 /** 記号のラベル（代入・比較・演算） */
 export const OPERATOR_MARKS: Readonly<Record<string, Mark>> = {
-  '->': mark('assign', '返す型'),
+  '->': mark('function', '返す型'),
   ':=': mark('assign', '式の中で代入'),
   '+=': mark('assign', '足して代入'),
   '-=': mark('assign', '引いて代入'),

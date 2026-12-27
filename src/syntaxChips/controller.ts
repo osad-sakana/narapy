@@ -43,7 +43,7 @@ function injectLabelStyles(): (label: string) => number | undefined {
 }
 
 /**
- * 構文のハイライト。予約語・記号・かっこにチップ（色の下地）と日本語のラベルを付け、
+ * 構文のハイライト。予約語・記号にチップ（色の下地）と日本語のラベルを付け、
  * 名前には下線を引く。チェックボックスで切り替え、状態は覚える（既定はオン）。
  */
 export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppressed }: SyntaxHighlightDeps): { refresh: () => void } {
@@ -61,6 +61,8 @@ export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppres
   const applyLayout = (): void => {
     const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
     editor.updateOptions(highlightLayout(isActive(), fontSize))
+    // ハイライト中は、かっこの色分けを消す（style.css）。.monaco-editor の class は Monaco が書き換えるので、外側に付ける
+    editor.getContainerDomNode().classList.toggle('narapy-syntax-on', isActive())
   }
 
   const renderChips = (): void => {
@@ -73,14 +75,13 @@ export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppres
     const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
     const chips = layoutChipLabels(source, syntaxChips(source), fontSize)
     chipDecorations.set([
-      ...chips.map(({ line, startColumn, endColumn, kind, label, join, note, tier }) => {
+      ...chips.map(({ line, startColumn, endColumn, kind, label, note, tier }) => {
         const index = labelIndexOf(label)
         const labelClass = index === undefined ? '' : ` narapy-lb narapy-lb-${index}`
         const tierClass = tier === 0 ? '' : ` narapy-tier-${tier}`
-        const joinClass = join === undefined ? '' : ` narapy-chip-join-${join}`
         return {
           range: new monaco.Range(line, startColumn, line, endColumn),
-          options: { inlineClassName: `${note ? 'narapy-note' : 'narapy-chip'} narapy-chip-${kind}${labelClass}${tierClass}${joinClass}` },
+          options: { inlineClassName: `${note ? 'narapy-note' : 'narapy-chip'} narapy-chip-${kind}${labelClass}${tierClass}` },
         }
       }),
       // 上の段を使う行だけ、行を高くする

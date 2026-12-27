@@ -68,15 +68,10 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }
       }
       return []
     }
-    monaco.editor.setModelMarkers(
-      model,
-      MARKER_OWNER,
-      toDiagnoseMarkers(result.diagnostics, {
-        error: monaco.MarkerSeverity.Error,
-        warning: monaco.MarkerSeverity.Warning,
-      }),
-    )
-    const items = toProblemItems(result.diagnostics)
+    const lines = model.getValue().split(/\r?\n/)
+    const severities = { error: monaco.MarkerSeverity.Error, warning: monaco.MarkerSeverity.Warning }
+    monaco.editor.setModelMarkers(model, MARKER_OWNER, toDiagnoseMarkers(result.diagnostics, severities, lines))
+    const items = toProblemItems(result.diagnostics, lines)
     onProblems?.(items)
     return items
   }

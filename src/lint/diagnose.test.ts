@@ -154,6 +154,13 @@ describe('未定義の名前', () => {
     ])
   })
 
+  it.each([['Len([1])', 'len'], ['PRINT(1)', 'print'], ['x = true', 'True'], ['Total = 1\nprint(total)', 'Total']])(
+    '大文字・小文字だけの違いにも候補を出す: %s',
+    (source, suggestion) => {
+      expect(diagnose(source).diagnostics?.[0]).toMatchObject({ suggestion })
+    },
+  )
+
   it('似た名前がなければ候補なし', () => {
     expect(diagnose('zzzqqq').diagnostics?.[0]).toMatchObject({ name: 'zzzqqq', suggestion: null })
   })

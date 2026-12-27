@@ -26,7 +26,7 @@ function resolve(source: string): Result {
 function marks(source: string): string[] {
   const lines = source.split('\n')
   return (resolve(source).marks ?? []).map(
-    (mark) => `${mark.line}:${lines[mark.line - 1].slice(mark.col - 1, mark.endCol - 1)}=${mark.kind === 'mutable' ? 'm' : 'f'}`,
+    (mark) => `${mark.line}:${lines[mark.line - 1].slice(mark.col - 1, mark.endCol - 1)}=${mark.kind === 'mutable' ? 'm' : mark.kind === 'module' ? 'M' : 'f'}`,
   )
 }
 
@@ -87,7 +87,7 @@ describe('関数（実線）', () => {
     expect(marks('def f():\n    pass\ndef f():\n    pass')).toEqual([])
   })
   it('クラス・import した名前には付けない', () => {
-    expect(marks('import os\nclass A: pass\nx = [os, A]')).toEqual([])
+    expect(marks('import os\nclass A: pass\nx = [os, A]')).toEqual(['1:os=M', '3:os=M'])
   })
   it('組み込み関数は実線', () => {
     expect(marks('print(len(xs))')).toEqual(['1:print=f', '1:len=f'])
@@ -100,7 +100,7 @@ describe('関数（実線）', () => {
   it('例外クラス・未定義の名前・import * があるときは付けない', () => {
     expect(marks('raise ValueError("x")')).toEqual([])
     expect(marks('foo(1)')).toEqual([])
-    expect(marks('from m import *\nprint(1)')).toEqual([])
+    expect(marks('from m import *\nprint(1)')).toEqual(['1:m=M'])
   })
   it('日本語の名前・文字列のあとでも列がずれない', () => {
     expect(marks('名前 = "あ"; x = 1\nx = 2')).toEqual(['1:x=m', '2:x=m'])
@@ -154,5 +154,20 @@ describe('構文エラー', () => {
   })
   it('完全に読めないときは syntax_error', () => {
     expect(resolve('(((').status).toBe('syntax_error')
+  })
+})
+
+describe('モジュール名（薄い下地）', () => {
+  it('import 文と使用箇所。別名も', () => {
+    expect(marks('import math\nmath.pi')).toEqual(['1:math=M', '2:math=M'])
+    expect(marks('import numpy as np\nnp.pi')).toEqual(['1:numpy=M', '1:np=M', '2:np=M'])
+    expect(marks('import os.path, sys')).toEqual(['1:os.path=M', '1:sys=M'])
+  })
+  it('from は後ろのモジュール名だけ。読み込んだ中身には付けない', () => {
+    expect(marks('from turtle import Turtle\nTurtle()')).toEqual(['1:turtle=M'])
+    expect(marks('from .util import f')).toEqual(['1:util=M'])
+  })
+  it('別の値を代入し直した名前の使用には付けない', () => {
+    expect(marks('import x\nx = 1\nshow(x)')).toEqual(['1:x=M'])
   })
 })

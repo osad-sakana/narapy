@@ -3,6 +3,7 @@ import ast as _ast, builtins as _builtins, json as _json, re as _re
 # 名前の下線を引く位置を求める。名前の一致ではなく、スコープに沿って解決した結果で決める。
 #   mutable: 書き換えられる値（そのスコープで 2 回以上束縛される変数・引数・フィールド）→ 点線
 #   function: def の名前と、それに解決される使用箇所 → 実線
+#   module: import したモジュールの名前（import 文と使用箇所） → 薄い下地
 # 型が分からないもの・ほかで再束縛された名前には付けない（付けすぎるより、見逃す側に倒す）。
 
 _NARAPY_PROPERTY_DECORATORS = {'property', 'cached_property', 'setter', 'getter', 'deleter'}
@@ -15,7 +16,7 @@ class _NarapyScope:
     def __init__(self, kind, parent):
         self.kind = kind
         self.parent = parent
-        self.bindings = {}  # 名前 -> [(束縛の種類, 重み)]。種類は var / param / def / class / import
+        self.bindings = {}  # 名前 -> [(束縛の種類, 重み)]。種類は var / param / def / class / import / module
         self.globals = set()
         self.nonlocals = set()
 
@@ -69,6 +70,7 @@ class _NarapyAnalysis:
         self.receivers = {}     # 関数のスコープ -> (受け手の名前, ClassDef)
         self.pending_instances = []  # (スコープ, 変数名, クラス名)
         self.star_import = False
+        self.import_nodes = []  # Import / ImportFrom のノード
         self.visit(tree, self.module, None)
         self.settle()
 
@@ -131,10 +133,12 @@ class _NarapyAnalysis:
         self.visit(node.value, scope, cls)
 
     def visit_Import(self, node, scope, cls):
+        self.import_nodes.append(node)
         for alias in node.names:
-            self.bind(scope, (alias.asname or alias.name.split('.')[0]), 'import')
+            self.bind(scope, (alias.asname or alias.name.split('.')[0]), 'module')
 
     def visit_ImportFrom(self, node, scope, cls):
+        self.import_nodes.append(node)
         for alias in node.names:
             if alias.name == '*':
                 self.star_import = True
@@ -300,7 +304,9 @@ class _NarapyAnalysis:
         kinds = scope.bindings.get(name, [])
         if not kinds:
             return None
-        if any(kind in ('def', 'class', 'import') for kind, _ in kinds):
+        if all(kind == 'module' for kind, _ in kinds):
+            return 'module'
+        if any(kind in ('def', 'class', 'import', 'module') for kind, _ in kinds):
             if len(kinds) == 1 and kinds[0][0] == 'def' and not (node is not None and _narapy_is_property(node)):
                 return 'function'
             return None
@@ -354,7 +360,39 @@ def _narapy_collect(tree, lines):
             begin = len(line[:found.start(1)].encode('utf-16-le')) // 2 + 1
             add(node.lineno, begin, begin + len(node.name.encode('utf-16-le')) // 2, 'function')
     marks.extend(_narapy_attribute_marks(analysis, lines))
+    marks.extend(_narapy_import_marks(analysis, lines))
     marks.sort(key=lambda m: (m['line'], m['col']))
+    return marks
+
+
+def _narapy_import_marks(analysis, lines):
+    """import 文に書かれたモジュール名（別名を含む）。from の後ろの名前はモジュールとは限らないので付けない"""
+    marks = []
+
+    def add(line_no, start, end):
+        line = lines[line_no - 1]
+        marks.append({'line': line_no, 'col': len(line[:start].encode('utf-16-le')) // 2 + 1,
+                      'endCol': len(line[:end].encode('utf-16-le')) // 2 + 1, 'kind': 'module'})
+
+    def char_index(line_no, byte_offset):
+        return len(lines[line_no - 1].encode('utf-8')[:byte_offset].decode('utf-8', 'ignore'))
+
+    for node in analysis.import_nodes:
+        if isinstance(node, _ast.ImportFrom):
+            found = _re.compile(r'from[\s.]*([^\s.(][^\s(]*)(?=\s+import\b)').match(
+                lines[node.lineno - 1], char_index(node.lineno, node.col_offset))
+            if found is not None:
+                add(node.lineno, found.start(1), found.end(1))
+            continue
+        for alias in node.names:
+            line = lines[alias.lineno - 1]
+            start = char_index(alias.lineno, alias.col_offset)
+            # 「名前」か「名前 as 別名」
+            found = _re.compile(r'([\w.]+)(?:\s+as\s+(\w+))?').match(line, start)
+            if found is not None:
+                for group in (1, 2):
+                    if found.group(group):
+                        add(alias.lineno, found.start(group), found.end(group))
     return marks
 
 

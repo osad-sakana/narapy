@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avoidLabelOverlap } from './labelOverlap'
+import { avoidLabelOverlap, fitCenteredLabels } from './labelOverlap'
 import { syntaxChips } from './scan'
 
 function labels(source: string, fontSize: number): string[] {
@@ -40,5 +40,17 @@ describe('avoidLabelOverlap', () => {
     expect(after.map(({ line, startColumn, endColumn, kind }) => [line, startColumn, endColumn, kind])).toEqual(
       before.map(({ line, startColumn, endColumn, kind }) => [line, startColumn, endColumn, kind]),
     )
+  })
+})
+
+describe('fitCenteredLabels', () => {
+  const at = (col: number, label: string) => ({ line: 1, col, endCol: col + 1, label })
+
+  it('1 文字の変数の型は、隣の = の位置にはかからない', () => {
+    const chips = [{ line: 1, startColumn: 3, endColumn: 4, kind: 'assign' as const, label: '入れる' }]
+    expect(fitCenteredLabels('x = 1', chips, [at(1, '整数')], 14)).toHaveLength(1)
+  })
+  it('重なる型は、後ろ側を省く', () => {
+    expect(fitCenteredLabels('a,b', [], [at(1, '文字列'), at(3, '文字列')], 14)).toEqual([{ ...at(1, '文字列'), atStart: true }])
   })
 })

@@ -11,6 +11,8 @@ import { createDiagnoseRequester } from '../lint/diagnoseRequester'
 import type { DiagnoseResult } from '../lint/diagnoseResult'
 import { createNameMarksRequester } from '../names/requester'
 import type { NameMarksResult } from '../names/result'
+import { createTypeLabelsRequester } from '../typeLabels/requester'
+import type { TypeLabelsResult } from '../typeLabels/result'
 
 type WorkerOut =
   | CompletionWorkerOut
@@ -20,6 +22,8 @@ type WorkerOut =
   | { type: 'lint_error'; id: number }
   | { type: 'names_done'; id: number; result: unknown }
   | { type: 'names_error'; id: number }
+  | { type: 'types_done'; id: number; result: unknown }
+  | { type: 'types_error'; id: number }
   | { type: 'diagnosed'; id: number; result: unknown }
   | { type: 'diagnose_error'; id: number }
 
@@ -191,6 +195,15 @@ const nameMarksRequester = createNameMarksRequester({
   maxChars: CODE_MAX_CHARS,
 })
 
+// 型の推論は jedi を使うので、初回の解析を見込んで長めに待つ
+const TYPES_TIMEOUT_MS = 10_000
+const typeLabelsRequester = createTypeLabelsRequester({
+  nextId: () => ++nextId,
+  post: (message) => getOrCreateWorker().postMessage(message),
+  timeoutMs: TYPES_TIMEOUT_MS,
+  maxChars: CODE_MAX_CHARS,
+})
+
 // pending エントリをタイマーごとキャンセルして静的候補で解決する
 function evictEntry(id: number): void {
   const entry = pending.get(id)
@@ -208,6 +221,7 @@ function handleWorkerFailure(): void {
   lintRequester.failAll()
   diagnoseRequester.failAll()
   nameMarksRequester.failAll()
+  typeLabelsRequester.failAll()
   worker?.terminate()
   worker = null
   workerReady = false
@@ -235,6 +249,7 @@ function getOrCreateWorker(): Worker {
     if (lintRequester.handle(msg)) return
     if (diagnoseRequester.handle(msg)) return
     if (nameMarksRequester.handle(msg)) return
+    if (typeLabelsRequester.handle(msg)) return
     const entry = pending.get(msg.id)
     if (!entry) return
     clearTimeout(entry.timer)
@@ -287,6 +302,10 @@ export function requestDiagnose(code: string): Promise<DiagnoseResult> {
 
 export function requestNameMarks(code: string): Promise<NameMarksResult> {
   return nameMarksRequester.request(code)
+}
+
+export function requestTypeLabels(code: string): Promise<TypeLabelsResult> {
+  return typeLabelsRequester.request(code)
 }
 
 // import が書かれたら、補完の要求を待たずにそのパッケージの読み込みを Worker に頼む

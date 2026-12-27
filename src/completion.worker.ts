@@ -5,6 +5,7 @@ import completionHelperSource from './completion_helper.py?raw'
 import missingCallSource from './lint/missingCall.py?raw'
 import diagnoseSource from './lint/diagnose.py?raw'
 import nameMarksSource from './names/nameMarks.py?raw'
+import typeLabelsSource from './typeLabels/typeLabels.py?raw'
 import { parseCompletionItems, type CompletionWorkerOut } from './editor/completionMeta'
 import { memoizeRetryable } from './lib/memoizeRetryable'
 import { AUTOPEP8_REQUIREMENTS, FORMAT_PY } from './format/formatModule'
@@ -17,8 +18,9 @@ type FormatMessage = { type: 'format'; id: number; code: string }
 type PreloadMessage = { type: 'preload'; code: string; line: number }
 type LintMessage = { type: 'lint'; id: number; code: string }
 type NamesMessage = { type: 'names'; id: number; code: string }
+type TypesMessage = { type: 'types'; id: number; code: string }
 type DiagnoseMessage = { type: 'diagnose'; id: number; code: string }
-type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | DiagnoseMessage | PreloadMessage
+type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | TypesMessage | DiagnoseMessage | PreloadMessage
 
 // 呼び出す Python 関数名は固定の対応表から選ぶ（メッセージ由来の文字列を実行に使わない）
 const PY_FUNCTIONS: Record<RequestType, string> = {
@@ -35,6 +37,8 @@ type OutMessage =
   | { type: 'lint_error'; id: number }
   | { type: 'names_done'; id: number; result: unknown }
   | { type: 'names_error'; id: number }
+  | { type: 'types_done'; id: number; result: unknown }
+  | { type: 'types_error'; id: number }
   | { type: 'diagnosed'; id: number; result: unknown }
   | { type: 'diagnose_error'; id: number }
 
@@ -109,6 +113,7 @@ async function init(): Promise<void> {
   py.runPython(missingCallSource)
   py.runPython(nameMarksSource)
   py.runPython(diagnoseSource)
+  py.runPython(typeLabelsSource)
 
   pyodide = py
   self.postMessage({ type: 'ready' } satisfies OutMessage)
@@ -232,6 +237,24 @@ async function handleNames({ id, code }: NamesMessage): Promise<void> {
   }
 }
 
+function isTypesMessage(msg: InMessage): msg is TypesMessage {
+  return msg.type === 'types' && isValidId(msg.id) && typeof msg.code === 'string'
+}
+
+// 変数の型の推論（jedi）
+async function handleTypes({ id, code }: TypesMessage): Promise<void> {
+  try {
+    await getInit()
+    if (!pyodide) throw new Error('pyodide not ready')
+    pyodide.globals.set('_types_src', code)
+    const raw = pyodide.runPython('_narapy_type_labels(_types_src)')
+    const result: unknown = typeof raw === 'string' ? JSON.parse(raw) : null
+    self.postMessage({ type: 'types_done', id, result } satisfies OutMessage)
+  } catch {
+    self.postMessage({ type: 'types_error', id } satisfies OutMessage)
+  }
+}
+
 function isDiagnoseMessage(msg: InMessage): msg is DiagnoseMessage {
   return msg.type === 'diagnose' && isValidId(msg.id) && typeof msg.code === 'string'
 }
@@ -271,6 +294,10 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
   }
   if (isNamesMessage(msg)) {
     await handleNames(msg)
+    return
+  }
+  if (isTypesMessage(msg)) {
+    await handleTypes(msg)
     return
   }
   if (isDiagnoseMessage(msg)) {

@@ -8,6 +8,8 @@ import type { Chip } from './labels'
 const LABEL_FONT_PX = 9
 const MONO_ADVANCE = 0.6
 const GAP_PX = 2
+// 行頭で左にはみ出すラベルは、左端をそろえて少し詰める（style.css の .narapy-type-start と同じ値）
+const START_SCALE = 0.85
 
 function isWide(codePoint: number): boolean {
   return codePoint >= 0x3000 || (codePoint >= 0x1100 && codePoint <= 0x115f)
@@ -40,5 +42,46 @@ export function avoidLabelOverlap(source: string, chips: readonly Chip[], fontSi
     if (left < lastEnd + GAP_PX) return { ...chip, label: '' }
     lastEnd = left + labelWidth(chip.label)
     return chip
+  })
+}
+
+interface Placed {
+  readonly line: number
+  readonly col: number
+}
+
+/**
+ * 変数の型のラベルは、変数の中央の上に出す。チップのラベル（avoidLabelOverlap を通したもの）か、
+ * 左の型のラベルに重なるものは省く。items は行・列の順に並んでいること
+ */
+export function fitCenteredLabels<T extends Placed & { readonly endCol: number; readonly label: string }>(
+  source: string,
+  chips: readonly Chip[],
+  items: readonly T[],
+  fontSize: number,
+): Array<T & { readonly atStart: boolean }> {
+  const lines = source.split('\n')
+  const xOf = (line: number, col: number): number => codeWidth((lines[line - 1] ?? '').slice(0, col - 1), fontSize)
+  const taken = chips
+    .filter((chip) => chip.label !== '')
+    .map((chip) => {
+      const left = xOf(chip.line, chip.startColumn)
+      return { line: chip.line, left, right: left + labelWidth(chip.label) }
+    })
+  return items.flatMap((item) => {
+    const center = (xOf(item.line, item.col) + xOf(item.line, item.endCol)) / 2
+    const width = labelWidth(item.label)
+    // 中央に置くと行頭より左にはみ出すと、Monaco に切り取られる
+    const atStart = center - width / 2 < 0
+    const span = atStart
+      ? { line: item.line, left: 0, right: width * START_SCALE }
+      : { line: item.line, left: center - width / 2, right: center + width / 2 }
+    const gap = atStart ? 0 : GAP_PX
+    const overlaps = taken.some(
+      (other) => other.line === span.line && span.left < other.right + gap && other.left < span.right + gap,
+    )
+    if (overlaps) return []
+    taken.push(span)
+    return [{ ...item, atStart }]
   })
 }

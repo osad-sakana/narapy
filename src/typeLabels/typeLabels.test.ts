@@ -1,0 +1,129 @@
+import { readFileSync } from 'node:fs'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { loadPyodide, type PyodideInterface } from 'pyodide'
+
+// 本番と同じ Pyodide 同梱の jedi で、型の推論を検証する
+let py: PyodideInterface
+
+beforeAll(async () => {
+  py = await loadPyodide()
+  await py.loadPackage(['jedi'], { messageCallback: () => undefined })
+  py.runPython(readFileSync(new URL('./typeLabels.py', import.meta.url), 'utf-8'))
+}, 120_000)
+
+interface RawLabel { line: number; col: number; endCol: number; name: string; type: string }
+
+function run(source: string): { status: string; labels?: RawLabel[] } {
+  const fn = py.globals.get('_narapy_type_labels')
+  try {
+    return JSON.parse(fn(source) as string) as { status: string; labels?: RawLabel[] }
+  } finally {
+    fn.destroy()
+  }
+}
+
+/** 最後の行の代入先の型。出さないときは undefined */
+function lastType(source: string): string | undefined {
+  const last = source.split('\n').length
+  return (run(source).labels ?? []).find((label) => label.line === last)?.type
+}
+
+const PRICE = 'price = int(input())\n'
+
+describe('型の推論', () => {
+  it.each([
+    ['x = 1', 'int'],
+    ['x = 1.5', 'float'],
+    ['x = "a"', 'str'],
+    ['x = [1]', 'list'],
+    ['x = {"a": 1}', 'dict'],
+    ['x = None', 'None'],
+    ['x = input()', 'str'],
+    ['x = int(input())', 'int'],
+    ['class Dog:\n    pass\np = Dog()', 'Dog'],
+    ['for i in range(3):', 'int'],
+    ['n = 3\nx = n / 2', 'float'],
+    [`${PRICE}x = price + 1`, 'int'],
+    [`${PRICE}x = price * 2`, 'int'],
+    [`${PRICE}x = price > 1.5`, 'bool'],
+  ])('%s → %s', (source, expected) => {
+    const code = source.endsWith(':') ? `${source}\n    pass` : source
+    // 代入先（for は変数）は、その文の先頭の名前
+    const found = (run(code).labels ?? []).find((l) => l.line === source.split('\n').length)?.type
+    expect(found).toBe(expected)
+  })
+
+  // 誤った型は出さない（出せないのはよい）
+  it.each([
+    [`${PRICE}x = price * 1.1`, 'float'],
+    [`${PRICE}x = price + 0.5`, 'float'],
+    [`${PRICE}x = price - 0.5`, 'float'],
+    [`${PRICE}x = price // 0.5`, 'float'],
+    [`${PRICE}x = price % 0.5`, 'float'],
+    [`${PRICE}x = price ** 0.5`, 'float'],
+    [`${PRICE}x = price * "a"`, 'str'],
+    [`${PRICE}x = price * [0]`, 'list'],
+    [`${PRICE}tax = price * 1.1\nx = tax + 100`, 'float'],
+    ['x = 3 * float(input())', 'float'],
+    ['n = 3\nx = n * float(input())', 'float'],
+    [`${PRICE}price += 1.5\nx = price`, 'float'],
+    ['total = 0\nfor p in [1.5, 2.5]:\n    total += p\nx = total', 'float'],
+    ['total = 0\nfor p in [1.5, 2.5]:\n    total += p\nx = total / 2', 'float'],
+    ['nums = [1, 2]\nys = [v * 1.1 for v in nums]\nx = ys[0]', 'float'],
+    ['def area(r):\n    return r * r * 3.14\nx = area(2)', 'float'],
+    ['def f(r):\n    return r * 3\nx = f(float(input()))', 'float'],
+    ['def f(r):\n    y = r * 3\n    x = y', 'float'],
+    ['n = int(input())\nif n:\n    u = 1\nelse:\n    u = "s"\nx = u', 'str'],
+  ])('%s → %s か、何も出さない', (source, truth) => {
+    expect([truth, undefined]).toContain(lastType(source))
+  })
+})
+
+describe('使う箇所', () => {
+  it('使う箇所にも出す。関数やモジュールの名前には出さない', () => {
+    const labels = run('import math\nx = 1\nprint(math, x)').labels ?? []
+    expect(labels.map((l) => `${l.line}:${l.name}=${l.type}`)).toEqual(['2:x=int', '3:x=int'])
+  })
+
+  /** 最後の行に出た x の型 */
+  const useType = (source: string): string | undefined => {
+    const last = source.split('\n').length
+    return (run(source).labels ?? []).find((l) => l.line === last && l.name === 'x')?.type
+  }
+
+  it.each([
+    ['x = 1\nx = "a"\nprint(x)', 'str'],
+    ['x = 0\nx += 1.5\nprint(x)', 'float'],
+    ['x = 0\nfor p in [1.5]:\n    x += p\nprint(x)', 'float'],
+    ['x = 0\nwhile input():\n    x = x + 0.5\nprint(x)', 'float'],
+    ['x = 1\nif input():\n    x = "a"\nprint(x)', 'str'],
+    ['x = 1\ndef f():\n    global x\n    x = "a"\nf()\nprint(x)', 'str'],
+    ['def f(x=0):\n    print(x)\nf(1.5)', 'float'],
+  ])('%j は %s か、何も出さない', (source, truth) => {
+    const shown = source.startsWith('def f(x')
+      ? (run(source).labels ?? []).find((l) => l.line === 2)?.type
+      : useType(source)
+    expect([truth, undefined]).toContain(shown)
+  })
+})
+
+describe('長いコード', () => {
+  it('後半の行にも出る（jedi の推論回数の上限に当たらない）', () => {
+    const block = (i: number): string =>
+      `a${i} = int(input())\nb${i} = a${i} * 1.1\nfor v${i} in [1, 2]:\n    b${i} += v${i}\nprint(a${i}, b${i}, v${i})\n`
+    const source = Array.from({ length: 20 }, (_, i) => block(i)).join('')
+    expect(run(source).labels?.at(-1)?.line).toBe(100)
+  })
+})
+
+describe('位置', () => {
+  it('日本語や絵文字があっても UTF-16 の列で返す', () => {
+    expect(run('a = "😀"; 値段 = 1').labels).toEqual([
+      { line: 1, col: 1, endCol: 2, name: 'a', type: 'str' },
+      { line: 1, col: 11, endCol: 13, name: '値段', type: 'int' },
+    ])
+  })
+  it('構文エラーは syntax_error', () => {
+    expect(run('x = (').status).toBe('syntax_error')
+  })
+})

@@ -388,8 +388,11 @@
 }
 /* 行頭で左にはみ出すものは切り取られるので、左端をそろえる */
 .narapy-type-start::before { left: 0; transform: none; }
-/* ほかのラベルに重なるものは一段上に出す（行の高さは layout.ts の RAISED_LINE_EXTRA_PX で足す） */
-.narapy-type-up::before { bottom: calc(100% + 11px); }
+/* ほかのラベルに重なるもの（構文のラベル・型名の両方）は上の段に出す。
+   段の数は labelOverlap.ts の MAX_TIER、行の高さは layout.ts の TIER_LINE_EXTRA_PX で足す */
+.narapy-tier-1::before { bottom: calc(100% + 11px); }
+.narapy-tier-2::before { bottom: calc(100% + 21px); }
+.narapy-tier-3::before { bottom: calc(100% + 31px); }
 /* 関数・メソッドは実線、書き換えられる値は点線（エラーの波線とまぎれない形にする） */
 .narapy-name {
   text-decoration-line: underline;

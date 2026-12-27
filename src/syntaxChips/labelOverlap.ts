@@ -1,9 +1,9 @@
 import type { Chip } from './labels'
 
 /**
- * ラベルは、チップの真上に 9px の文字で出す。チップより長いラベルは右の語の上まで届き、
- * 隣のラベルと重なって読めなくなる。そこで、重なると見積もった場合は、あとのラベルを省く
- * （チップの色は残す）。幅は等幅フォントの文字幅（フォントサイズの約 0.6 倍、全角は 2 倍）で見積もる。
+ * ラベルは、語の真上に 9px の文字で出す。語より長いラベルは隣の上まで届くので、
+ * 重なると見積もった場合は、空いている一番下の段に出す（tier 0 が語のすぐ上）。
+ * 幅は等幅フォントの文字幅（フォントサイズの約 0.6 倍、全角は 2 倍）で見積もる。
  */
 const LABEL_FONT_PX = 9
 const MONO_ADVANCE = 0.6
@@ -25,69 +25,79 @@ function labelWidth(label: string): number {
   return width
 }
 
-/** 行ごと・左から順に、ラベルが前のラベルの右端に重なるなら省く。chips は行・列の順に並んでいること */
-export function avoidLabelOverlap(source: string, chips: readonly Chip[], fontSize: number): Chip[] {
-  const lines = source.split('\n')
-  let currentLine = -1
-  let lastEnd = Number.NEGATIVE_INFINITY
-  return chips.map((chip) => {
-    if (chip.line !== currentLine) {
-      currentLine = chip.line
-      lastEnd = Number.NEGATIVE_INFINITY
-    }
-    if (chip.label === '') return chip
-    const left = codeWidth((lines[chip.line - 1] ?? '').slice(0, chip.startColumn - 1), fontSize)
-    if (left < lastEnd + GAP_PX) return { ...chip, label: '' }
-    lastEnd = left + labelWidth(chip.label)
-    return chip
-  })
-}
+// 段は 0〜MAX_TIER。これでも重なるラベルは省く（style.css の .narapy-tier-* と同じ数）
+export const MAX_TIER = 3
 
 interface Span {
-  readonly line: number
   readonly left: number
   readonly right: number
 }
 
-function overlaps(a: Span, b: Span): boolean {
-  return a.line === b.line && a.left < b.right + GAP_PX && b.left < a.right + GAP_PX
+/** 行ごと・段ごとに、使った横幅を覚える。呼ぶたびに空いている一番下の段を返す（なければ undefined） */
+function createTiers(): (line: number, span: Span) => number | undefined {
+  const lines = new Map<number, Span[][]>()
+  return (line, span) => {
+    const tiers = lines.get(line) ?? Array.from({ length: MAX_TIER + 1 }, (): Span[] => [])
+    lines.set(line, tiers)
+    const tier = tiers.findIndex((taken) =>
+      taken.every((other) => span.left >= other.right + GAP_PX || other.left >= span.right + GAP_PX))
+    if (tier < 0) return undefined
+    tiers[tier].push(span)
+    return tier
+  }
 }
 
-interface Placed {
+function createColumnX(source: string, fontSize: number): (line: number, col: number) => number {
+  const lines = source.split('\n')
+  return (line, col) => codeWidth((lines[line - 1] ?? '').slice(0, col - 1), fontSize)
+}
+
+export type TieredChip = Chip & { readonly tier: number }
+
+/** 構文のラベルの段を決める。chips は行・列の順に並んでいること */
+export function layoutChipLabels(source: string, chips: readonly Chip[], fontSize: number): TieredChip[] {
+  const xOf = createColumnX(source, fontSize)
+  const place = createTiers()
+  return chips.map((chip) => {
+    if (chip.label === '') return { ...chip, tier: 0 }
+    const left = xOf(chip.line, chip.startColumn)
+    const tier = place(chip.line, { left, right: left + labelWidth(chip.label) })
+    return tier === undefined ? { ...chip, label: '', tier: 0 } : { ...chip, tier }
+  })
+}
+
+interface TypeItem {
   readonly line: number
   readonly col: number
+  readonly endCol: number
+  readonly label: string
 }
 
 /**
- * 変数の型のラベルは、変数の中央の上に出す。チップのラベル（avoidLabelOverlap を通したもの）か、
- * 左の型のラベルに重なるものは、一段上に出す（raised）。上の段でも重なるものは省く。
- * items は行・列の順に並んでいること
+ * 変数の型のラベルは、変数の中央の上に出す。構文のラベル（layoutChipLabels を通したもの）を
+ * 先に置き、重なる型は上の段に出す。items は行・列の順に並んでいること
  */
-export function placeTypeLabels<T extends Placed & { readonly endCol: number; readonly label: string }>(
+export function placeTypeLabels<T extends TypeItem>(
   source: string,
-  chips: readonly Chip[],
+  chips: readonly TieredChip[],
   items: readonly T[],
   fontSize: number,
-): Array<T & { readonly atStart: boolean; readonly raised: boolean }> {
-  const lines = source.split('\n')
-  const xOf = (line: number, col: number): number => codeWidth((lines[line - 1] ?? '').slice(0, col - 1), fontSize)
-  const lower: Span[] = chips
-    .filter((chip) => chip.label !== '')
-    .map((chip) => {
-      const left = xOf(chip.line, chip.startColumn)
-      return { line: chip.line, left, right: left + labelWidth(chip.label) }
-    })
-  const upper: Span[] = []
+): Array<T & { readonly atStart: boolean; readonly tier: number }> {
+  const xOf = createColumnX(source, fontSize)
+  const place = createTiers()
+  // 構文のラベルは段が決まっているので、左から順に置けば同じ段に入る
+  for (const chip of chips) {
+    if (chip.label === '') continue
+    const left = xOf(chip.line, chip.startColumn)
+    place(chip.line, { left, right: left + labelWidth(chip.label) })
+  }
   return items.flatMap((item) => {
     const center = (xOf(item.line, item.col) + xOf(item.line, item.endCol)) / 2
     const width = labelWidth(item.label)
     // 中央に置くと行頭より左にはみ出すと、Monaco に切り取られるので、左端をそろえる
     const atStart = center - width / 2 < 0
     const left = atStart ? 0 : center - width / 2
-    const span = { line: item.line, left, right: left + width }
-    const tier = [lower, upper].find((taken) => !taken.some((other) => overlaps(other, span)))
-    if (!tier) return []
-    tier.push(span)
-    return [{ ...item, atStart, raised: tier === upper }]
+    const tier = place(item.line, { left, right: left + width })
+    return tier === undefined ? [] : [{ ...item, atStart, tier }]
   })
 }

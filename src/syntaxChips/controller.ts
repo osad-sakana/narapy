@@ -3,8 +3,8 @@ import type { EditorInstance } from '../editor/index'
 import { initInputHint } from '../inputHint/widget'
 import { initNameUnderlines } from '../names/controller'
 import { initTypeLabels } from '../typeLabels/controller'
-import { avoidLabelOverlap } from './labelOverlap'
-import { highlightLayout } from './layout'
+import { layoutChipLabels } from './labelOverlap'
+import { highlightLayout, tallLines } from './layout'
 import { loadHighlightOn, saveHighlightOn } from './preferences'
 import { CHIP_LABELS, syntaxChips } from './scan'
 
@@ -71,17 +71,24 @@ export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppres
     }
     const source = model.getValue()
     const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
-    chipDecorations.set(
-      avoidLabelOverlap(source, syntaxChips(source), fontSize).map(({ line, startColumn, endColumn, kind, label, join, note }) => {
+    const chips = layoutChipLabels(source, syntaxChips(source), fontSize)
+    chipDecorations.set([
+      ...chips.map(({ line, startColumn, endColumn, kind, label, join, note, tier }) => {
         const index = labelIndexOf(label)
         const labelClass = index === undefined ? '' : ` narapy-lb narapy-lb-${index}`
+        const tierClass = tier === 0 ? '' : ` narapy-tier-${tier}`
         const joinClass = join === undefined ? '' : ` narapy-chip-join-${join}`
         return {
           range: new monaco.Range(line, startColumn, line, endColumn),
-          options: { inlineClassName: `${note ? 'narapy-note' : 'narapy-chip'} narapy-chip-${kind}${labelClass}${joinClass}` },
+          options: { inlineClassName: `${note ? 'narapy-note' : 'narapy-chip'} narapy-chip-${kind}${labelClass}${tierClass}${joinClass}` },
         }
       }),
-    )
+      // 上の段を使う行だけ、行を高くする
+      ...tallLines(chips, fontSize).map(({ line, lineHeight }) => ({
+        range: new monaco.Range(line, 1, line, 1),
+        options: { lineHeight },
+      })),
+    ])
   }
 
   const schedule = (delayMs: number): void => {

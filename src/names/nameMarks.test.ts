@@ -25,7 +25,8 @@ function resolve(source: string): Result {
 /** 「行:文字=種類」の形にする（m = 書き換えられる値、f = 関数） */
 function marks(source: string): string[] {
   const lines = source.split('\n')
-  return (resolve(source).marks ?? []).map(
+  // 引数の下地はほかの印と重なるので、下の専用の describe で確かめる
+  return (resolve(source).marks ?? []).filter((mark) => mark.kind !== 'param').map(
     (mark) => `${mark.line}:${lines[mark.line - 1].slice(mark.col - 1, mark.endCol - 1)}=${mark.kind === 'mutable' ? 'm' : mark.kind === 'module' ? 'M' : 'f'}`,
   )
 }
@@ -171,5 +172,24 @@ describe('モジュール名（薄い下地）', () => {
   })
   it('別の値を代入し直した名前の使用には付けない', () => {
     expect(marks('import x\nx = 1\nshow(x)')).toEqual(['1:x=M'])
+  })
+})
+
+describe('関数の引数（薄い下地）', () => {
+  const params = (source: string): string[] => {
+    const lines = source.split('\n')
+    return (resolve(source).marks ?? []).filter((m) => m.kind === 'param')
+      .map((m) => `${m.line}:${lines[m.line - 1].slice(m.col - 1, m.endCol - 1)}`)
+  }
+
+  it('定義と、本体で使う箇所。型注釈は含めない', () => {
+    expect(params('def f(a: int, *b, c=1, **d):\n    return a, b, c, d'))
+      .toEqual(['1:a', '1:b', '1:c', '1:d', '2:a', '2:b', '2:c', '2:d'])
+  })
+  it('self / cls と、関数の外の同じ名前には付けない', () => {
+    expect(params('a = 1\ndef f(self, a):\n    pass\nshow(a)')).toEqual(['2:a'])
+  })
+  it('lambda と、内側の関数から使う引数', () => {
+    expect(params('def f(n):\n    return lambda x: x + n')).toEqual(['1:n', '2:x', '2:x', '2:n'])
   })
 })

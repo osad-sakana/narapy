@@ -4,6 +4,7 @@ import ast as _ast, builtins as _builtins, json as _json, re as _re
 #   mutable: 書き換えられる値（そのスコープで 2 回以上束縛される変数・引数・フィールド）→ 点線
 #   function: def の名前と、それに解決される使用箇所 → 実線
 #   module: import したモジュールと、from で読み込んだ名前（import 文と使用箇所） → 薄い下地
+#   param: 関数の引数（定義と、本体で使う箇所。self / cls は除く） → 色の違う薄い下地
 # 型が分からないもの・ほかで再束縛された名前には付けない（付けすぎるより、見逃す側に倒す）。
 
 _NARAPY_PROPERTY_DECORATORS = {'property', 'cached_property', 'setter', 'getter', 'deleter'}
@@ -348,7 +349,8 @@ def _narapy_collect(tree, lines):
     for arg, scope in analysis.params:
         if analysis.classify(scope, arg.arg) == 'mutable':
             line = lines[arg.lineno - 1]
-            add(arg.lineno, _narapy_utf16_col(line, arg.col_offset), _narapy_utf16_col(line, arg.end_col_offset), 'mutable')
+            start = _narapy_utf16_col(line, arg.col_offset)
+            add(arg.lineno, start, start + len(arg.arg.encode('utf-16-le')) // 2, 'mutable')
     for node, scope in analysis.defs:
         home = analysis.lookup(scope, node.name)
         if home is None or analysis.classify(home, node.name, node) != 'function':
@@ -361,6 +363,7 @@ def _narapy_collect(tree, lines):
             add(node.lineno, begin, begin + len(node.name.encode('utf-16-le')) // 2, 'function')
     marks.extend(_narapy_attribute_marks(analysis, lines))
     marks.extend(_narapy_import_marks(analysis, lines))
+    marks.extend(_narapy_param_marks(analysis, lines))
     marks.sort(key=lambda m: (m['line'], m['col']))
     return marks
 
@@ -394,6 +397,26 @@ def _narapy_import_marks(analysis, lines):
                 for group in (1, 2):
                     if found.group(group):
                         add(alias.lineno, found.start(group), found.end(group))
+    return marks
+
+
+def _narapy_param_marks(analysis, lines):
+    marks = []
+
+    def add(node, name):
+        line = lines[node.lineno - 1]
+        col = _narapy_utf16_col(line, node.col_offset)
+        # arg ノードの終わりは型注釈まで含むので、名前の長さで決める
+        marks.append({'line': node.lineno, 'col': col, 'endCol': col + len(name.encode('utf-16-le')) // 2, 'kind': 'param'})
+
+    for arg, _ in analysis.params:
+        if arg.arg not in ('self', 'cls'):
+            add(arg, arg.arg)
+    for node, scope in analysis.uses:
+        home = analysis.lookup(scope, node.id)
+        if node.id not in ('self', 'cls') and home is not None \
+                and any(kind == 'param' for kind, _ in home.bindings.get(node.id, [])):
+            add(node, node.id)
     return marks
 
 

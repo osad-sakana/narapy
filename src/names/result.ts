@@ -1,4 +1,4 @@
-export type NameMarkKind = 'mutable' | 'function' | 'module'
+export type NameMarkKind = 'mutable' | 'function' | 'module' | 'param'
 
 export interface NameMark {
   readonly line: number
@@ -24,7 +24,7 @@ function isPositiveInt(value: unknown): value is number {
 function parseMark(value: unknown): NameMark | null {
   if (typeof value !== 'object' || value === null) return null
   const m = value as Record<string, unknown>
-  if (m.kind !== 'mutable' && m.kind !== 'function' && m.kind !== 'module') return null
+  if (m.kind !== 'mutable' && m.kind !== 'function' && m.kind !== 'module' && m.kind !== 'param') return null
   if (!isPositiveInt(m.line) || !isPositiveInt(m.col) || !isPositiveInt(m.endCol) || m.endCol <= m.col) return null
   return { line: m.line, col: m.col, endCol: m.endCol, kind: m.kind }
 }

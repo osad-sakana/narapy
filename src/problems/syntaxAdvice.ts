@@ -2,6 +2,7 @@
 // 入力中の診断と実行時のエラー表示の両方が使う
 import { stripStringsAndComments } from '../runner/reservedWord'
 import type { ProblemItem } from './problemView'
+import { indentAdvice } from './indentAdvice'
 
 export interface Advice {
   readonly description: string
@@ -50,10 +51,35 @@ function capitalizedKeyword(info: SyntaxErrorInfo, code: string): Advice | null 
   return STATEMENT_KEYWORDS.has(keyword) ? caseOnlyAdvice(written, keyword) : null
 }
 
+// 文の始めの語を名指しできる予約語
+const BLOCK_KEYWORDS = new Set(['if', 'elif', 'else', 'for', 'while', 'def', 'class', 'try', 'except', 'finally', 'with', 'async'])
+
+function missingColon(info: SyntaxErrorInfo, source: string, code: string): Advice {
+  if (/^\s*else\s+if\b/.test(code)) {
+    return {
+      description: '「else if」という書き方はできません。',
+      reason: 'Python では「そうでなくて、もし」を「elif」の 1 語で書きます。',
+      hint: '「else if」を「elif」に書き換えます。',
+    }
+  }
+  const first = code.trim().match(/^[a-z]+/)?.[0]
+  const subject = first && BLOCK_KEYWORDS.has(first) ? `「${first}」の行` : '行'
+  const end = code.trimEnd().length
+  // エラーの位置が行の途中なら、最後に : を足しても直らない
+  const fixable = info.column === undefined ? !code.trimEnd().endsWith(':') : info.column >= end
+  return {
+    description: `${subject}の最後に「:」がありません。`,
+    hint: `${subject}の最後に「:」を足します。`,
+    fix: fixable ? { text: `${source.slice(0, end)}:${source.slice(end)}`, start: end, end: end + 1 } : undefined,
+  }
+}
+
 export function syntaxAdvice(info: SyntaxErrorInfo): Advice | null {
   const source = info.lines[info.line - 1]
   if (source === undefined) return null
   const code = stripStringsAndComments(source)
-  if (info.msg.trim() === 'invalid syntax') return capitalizedKeyword(info, code)
-  return null
+  const msg = info.msg.trim()
+  if (msg === 'invalid syntax') return capitalizedKeyword(info, code)
+  if (msg === "expected ':'") return missingColon(info, source, code)
+  return indentAdvice(info)
 }

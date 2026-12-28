@@ -182,9 +182,21 @@ describe('正常に動くコードは確実なエラーにしない', () => {
     'def f():\n    count += 1\n    yield 1\nf()',
     'def f():\n    count += 1\ndef f():\n    pass\nf()',
     'def f():\n    pass\nf()\ndef f():\n    count += 1',
+    'def f():\n    count += 1\nf = lambda: 1\nf()',
+    'def f():\n    count += 1\nif True:\n    def f():\n        return 1\nf()',
+    'class A:\n    def __str__(self):\n        global n\n        n += 1\n        return "A"\no = A()\nn = 0\nprint(o)\n10 / n',
+    'def g():\n    global n\n    n = 2\n    yield 1\nx = g()\nn = 0\nsum(x)\n10 / n',
+    'from sys import exit as owari\ntry:\n    owari()\n    1 / 0\nexcept SystemExit:\n    pass',
+    'import sys\ndef stop():\n    sys.exit()\ntry:\n    def f(x=stop()):\n        pass\n    1 / 0\nexcept SystemExit:\n    pass',
+    'a = [1]\nb = [0]\nbig = max(a, b)\nbig += [5]\nprint(a[1])',
+    'g = globals()\nn = 0\ng["n"] = 5\n10 / n',
   ])('%s', source => {
     expect(errors(source)).toEqual([])
     expect(() => py.runPython(source, { globals: py.toPy({}) })).not.toThrow()
+  })
+
+  it('list への += に呼び出しがあっても、検査は続く', () => {
+    expect(errors('a = []\na += list(range(3))\nprint(1 / 0)')).toEqual(['zero_division'])
   })
 
   it('list に数は足せない', () => {

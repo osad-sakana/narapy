@@ -6,7 +6,8 @@ import ast as _ast, json as _json, re as _re, sys as _sys
 # 違反があると実行できないので、確定できないときは指摘しない。
 
 _NARAPY_RL_CONSTANT = _re.compile(r'[A-Z][A-Z0-9_]+')
-_NARAPY_RL_NAMEDTUPLE = ('_replace', '_asdict', '_fields', '_make', '_field_defaults')
+# 「_」で始まるが、外から使ってよい名前（namedtuple と Enum）
+_NARAPY_RL_NAMEDTUPLE = ('_replace', '_asdict', '_fields', '_make', '_field_defaults', '_value_', '_name_')
 _NARAPY_RL_HINTS = ('int', 'float', 'str', 'bool', 'list', 'dict', 'set', 'tuple')
 _NARAPY_RL_SCOPES = (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)
 
@@ -62,6 +63,8 @@ def _narapy_rl_stored_names(statement):
 
 
 def _narapy_rl_leaves(body):
+    if body and isinstance(body[-1], (_ast.With, _ast.AsyncWith)):
+        return _narapy_rl_leaves(body[-1].body)
     return bool(body) and isinstance(body[-1], (_ast.Return, _ast.Raise, _ast.Break, _ast.Continue))
 
 
@@ -277,7 +280,8 @@ def _narapy_rl_check_compare(ctx, node):
                     fixed = other if literal.value != negated else _ast.UnaryOp(_ast.Not(), other)
                 # 式から組み立てて、かっこが必要な所を保つ。長い式は提案を出さない
                 better = _ast.unparse(fixed)
-                better = better if len(better) <= 40 else ''
+                # a == b == False のような連ねた比較は、直すと意味が変わりうる
+                better = better if len(better) <= 40 and len(node.ops) == 1 else ''
                 ctx.add(node, 'compare_literal', value=repr(literal.value),
                         op='!=' if negated else '==', suggestion=better)
                 break

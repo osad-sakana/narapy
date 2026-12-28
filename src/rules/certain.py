@@ -21,6 +21,8 @@ _NARAPY_CE_COMPARES = {
 }
 # 引数に渡しても中身を変えない組み込み。これ以外に渡した list / dict は忘れる
 _NARAPY_CE_PURE = ('print', 'len', 'sum', 'max', 'min', 'sorted', 'str', 'repr')
+# このうち、引数そのものを返さないもの（max などは別名になる）
+_NARAPY_CE_COPIES = ('print', 'len', 'sorted', 'str', 'repr')
 _NARAPY_CE_EXITS = ('exit', 'quit', '_exit', 'abort')
 
 
@@ -69,9 +71,50 @@ def _narapy_ce_may_not_continue(node):
     )
 
 
+def _narapy_ce_untrackable(tree):
+    # 呼び出しの形をしていない所でコードが動く仕組みがあると値を追えないので、ファイルごと調べない
+    called = {id(n.func) for n in _ast.walk(tree) if isinstance(n, _ast.Call)}
+    for node in _ast.walk(tree):
+        if isinstance(node, (_ast.Yield, _ast.YieldFrom, _ast.GeneratorExp)) \
+                or getattr(node, 'decorator_list', None):
+            return True
+        if isinstance(node, _ast.ClassDef) and any(
+                isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))
+                and n.name.startswith('__') and n.name != '__init__' for n in _ast.walk(node)):
+            return True
+        if isinstance(node, _ast.Name) and node.id in ('globals', 'locals', 'vars', 'exec', 'eval', 'setattr'):
+            return True
+        # exit を別の名前にする・呼ばずに渡すと、終了する場所を追えない
+        if isinstance(node, _ast.alias) and node.name in _NARAPY_CE_EXITS:
+            return True
+        name = node.id if isinstance(node, _ast.Name) else getattr(node, 'attr', None)
+        if name in _NARAPY_CE_EXITS and isinstance(node, (_ast.Name, _ast.Attribute)) and id(node) not in called:
+            return True
+    return False
+
+
+def _narapy_ce_binding_counts(tree):
+    counts = {}
+    for node in _ast.walk(tree):
+        if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+            name = node.name
+        elif isinstance(node, _ast.Name) and isinstance(node.ctx, (_ast.Store, _ast.Del)):
+            name = node.id
+        elif isinstance(node, _ast.alias):
+            name = (node.asname or node.name).split('.')[0]
+        else:
+            name = getattr(node, 'name', None) or getattr(node, 'rest', None)
+        if isinstance(name, str):
+            counts[name] = counts.get(name, 0) + 1
+    return counts
+
+
 class _NarapyCeRun:
     def __init__(self, tree):
+        if _narapy_ce_untrackable(tree):
+            raise _NarapyCeStop()
         self.env = {}
+        self.bindings = _narapy_ce_binding_counts(tree)
         self.functions, self.user_names = {}, set()
         # どれかの関数の中に終了・無限ループがありうると、呼び出しの先は追えない
         self.risky = any(
@@ -81,7 +124,7 @@ class _NarapyCeRun:
         for node in _ast.walk(tree):
             if isinstance(node, (_ast.FunctionDef, _ast.ClassDef, _ast.AsyncFunctionDef)):
                 self.user_names.add(node.name)
-            elif isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Store):
+            elif isinstance(node, _ast.Name) and isinstance(node.ctx, (_ast.Store, _ast.Del)):
                 self.user_names.add(node.id)
             elif isinstance(node, _ast.arg):
                 self.user_names.add(node.arg)
@@ -284,7 +327,7 @@ class _NarapyCeRun:
             raise _NarapyCeStop()
         func = node.func
         target = self.functions.get(func.id) if isinstance(func, _ast.Name) else None
-        if target is not None:
+        if target is not None and self.bindings.get(func.id) == 1:
             self.check_unbound(target)
         self.unknown_call()
 
@@ -316,7 +359,7 @@ class _NarapyCeRun:
             if isinstance(node, _ast.Subscript) and isinstance(node.ctx, _ast.Load):
                 safe.add(id(node.value))
             elif isinstance(node, _ast.Call) and isinstance(node.func, _ast.Name) \
-                    and node.func.id in _NARAPY_CE_PURE and self.is_builtin(node.func.id):
+                    and node.func.id in _NARAPY_CE_COPIES and self.is_builtin(node.func.id):
                 safe.update(id(a) for a in node.args)
         for node in _ast.walk(statement):
             if isinstance(node, _ast.Name) and id(node) not in safe:
@@ -338,7 +381,10 @@ class _NarapyCeRun:
             else:
                 self.env[target.id] = value
             return
-        # 添字・属性・分割代入は追わない
+        # 添字や属性への代入は、ほかの値を書き換えうる
+        if isinstance(target, (_ast.Subscript, _ast.Attribute)):
+            self.forget_all()
+        # 分割代入は追わない
         for node in _ast.walk(target):
             if isinstance(node, _ast.Name):
                 self.env.pop(node.id, None)
@@ -362,7 +408,8 @@ class _NarapyCeRun:
                 added = self.eval(node.value)
                 if added is not None and added.type in ('int', 'float', 'bool', 'NoneType'):
                     _narapy_ce_fail(node, 'type_operation', 'TypeError', op='+=', left='list', right=added.type)
-                del self.env[node.target.id]
+                # 右辺の呼び出しで、もう忘れていることがある
+                self.env.pop(node.target.id, None)
             elif isinstance(node.target, _ast.Name):
                 binop.left.id = node.target.id
                 value = self.eval(_ast.copy_location(binop, node))
@@ -373,6 +420,10 @@ class _NarapyCeRun:
                 self.forget_all()
         elif isinstance(node, (_ast.FunctionDef, _ast.ClassDef, _ast.AsyncFunctionDef)):
             if isinstance(node, _ast.ClassDef) and _narapy_ce_may_not_continue(node):
+                raise _NarapyCeStop()
+            # クラス本体とデフォルト引数の呼び出しは、この文で実行される
+            now = [node] if isinstance(node, _ast.ClassDef) else node.args.defaults + node.args.kw_defaults
+            if self.risky and any(isinstance(n, _ast.Call) for d in now if d is not None for n in _ast.walk(d)):
                 raise _NarapyCeStop()
             self.forget_all()
             # 呼んだ時点の定義を調べるため、def の文まで来てから覚える

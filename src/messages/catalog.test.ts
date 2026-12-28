@@ -57,7 +57,7 @@ describe('メッセージ一覧', () => {
     const entries = buildCatalog()
     expect(searchCatalog(entries, 'zerodivisionerror', null).length).toBeGreaterThanOrEqual(2)
     expect(searchCatalog(entries, '定数 中身', null).map(e => e.category)).toEqual(['Narapy規則違反'])
-    expect(searchCatalog(entries, '', 'Narapy規則提案').map(e => e.tone)).toEqual(['info', 'info'])
+    expect(searchCatalog(entries, '', 'Narapy規則提案').map(e => e.tone)).toEqual(Array(9).fill('info'))
     expect(searchCatalog(entries, 'そんな語はない', null)).toEqual([])
   })
 })

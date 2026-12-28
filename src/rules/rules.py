@@ -174,13 +174,13 @@ def _narapy_rl_module_file(ctx, node):
     parts = node.module.split('.') if node.module else []
     if node.level:
         folders = ctx.path.split('/')[:-1]
-        if node.level - 1 > len(folders):
+        if node.level > len(folders):
             return None
         parts = folders[:len(folders) - (node.level - 1)] + parts
     elif parts[0] in _sys.stdlib_module_names:
         return None
     base = '/'.join(parts)
-    candidates = (f'{base}.py', f'{base}/__init__.py') if base else ('__init__.py',)
+    candidates = (f'{base}/__init__.py', f'{base}.py') if base else ('__init__.py',)
     return next((name for name in candidates if name in ctx.files), None)
 
 
@@ -198,9 +198,8 @@ def _narapy_rl_is_constant_statement(statement):
     else:
         return False
     names = [e for t in targets for e in (t.elts if isinstance(t, (_ast.Tuple, _ast.List)) else [t])]
-    return all(
-        isinstance(n, _ast.Name) and (n.id == '__all__' or n.id == n.id.upper() and any('A' <= c <= 'Z' for c in n.id))
-        for n in names)
+    names = [n.value if isinstance(n, _ast.Starred) else n for n in names]
+    return all(isinstance(n, _ast.Name) and (n.id == '__all__' or _narapy_nm_is_upper(n.id)) for n in names)
 
 
 def _narapy_rl_check_star(ctx, node):
@@ -211,7 +210,7 @@ def _narapy_rl_check_star(ctx, node):
         return
     try:
         body = _ast.parse(ctx.files[file]).body
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
         ctx.add(node, 'star_import', module=module)
         return
     other = next((s for s in body if not _narapy_rl_is_constant_statement(s)), None)

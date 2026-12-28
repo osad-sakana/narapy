@@ -17,6 +17,10 @@ const star = (source: string, files: Record<string, string>, path = 'main.py'): 
 const CONSTANTS = '"""設定"""\nimport pygame\nfrom math import pi\n# 画面\nWIDTH = 800\nW = 1\nH, FPS_MAX = 2, 60\nTITLE: str = "a"\n_SECRET = 1\nRED = pygame.Color(255, 0, 0)\n__all__ = ["WIDTH"]\n'
 
 describe('定数だけのファイル', () => {
+  it('残りをまとめて受ける定数も許可する', () => {
+    expect(star('from settings import *', { 'settings.py': 'A_B, *REST = 1, 2, 3' })).toBeUndefined()
+  })
+
   it.each([
     ['from settings import *', 'main.py', 'settings.py'],
     ['from my_values import *', 'main.py', 'my_values.py'],
@@ -48,6 +52,8 @@ describe('定数だけのファイル', () => {
     ['ライブラリ', 'from pygame.locals import *', {}],
     ['標準モジュール', 'from math import *', { 'math.py': 'A_B = 1' }],
     ['文法エラーのファイル', 'from settings import *', { 'settings.py': 'A_B = ' }],
+    ['上の階層が無い相対 import', 'from .values import *', { 'values.py': 'A_B = 1' }],
+    ['パッケージが優先される', 'from values import *', { 'values.py': 'A_B = 1', 'values/__init__.py': 'a = 1' }],
   ])('%s は違反', (_label, source, files) => {
     expect(star(source, files)).toBeDefined()
   })

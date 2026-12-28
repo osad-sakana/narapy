@@ -2,6 +2,7 @@ import * as monaco from 'monaco-editor'
 import type { EditorInstance } from '../editor/index'
 import { requestDiagnose } from '../editor/completion'
 import { decideLintApply } from './decide'
+import { filesForDiagnose } from './starImportFiles'
 import { toDiagnoseMarkers, toProblemItems } from './diagnoseMarkers'
 import type { ProblemItem } from '../problems/problemView'
 import type { SourceFile } from '../lib/projectFiles'
@@ -13,7 +14,6 @@ const DEBOUNCE_MS = 700
 // 内容が変わっていなければ間隔をあけて検査し直す
 const RETRY_MS = 2000
 const MAX_RETRIES = 6
-const IMPORT_STAR = /\bimport\s*\(?\s*\*/
 
 export interface DiagnoseDeps {
   readonly editor: EditorInstance
@@ -59,8 +59,7 @@ export function initDiagnose(deps: DiagnoseDeps): DiagnoseController {
     const sentVersion = model.getVersionId()
     const code = model.getValue()
     const rulesOn = isRulesOn?.() ?? false
-    // ファイルの受け渡しは、import * を調べるときだけ
-    const files = rulesOn && IMPORT_STAR.test(code) ? getSourceFiles?.() : undefined
+    const files = filesForDiagnose(code, rulesOn, getSourceFiles)
     const result = await requestDiagnose(code, { rulesOn, path: getEditorPath(), files })
     if (result.status === 'superseded') return []
 

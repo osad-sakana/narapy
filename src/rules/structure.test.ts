@@ -82,11 +82,18 @@ describe('追加の違反: 出さない', () => {
     ['None を許す型ヒント', 'def f(x: int) -> int | None:\n    if x > 0:\n        return x'],
     ['__exit__', 'class A:\n    def __exit__(self, t, v, tb):\n        if t is ValueError:\n            return True'],
     ['キーのコールバック', 'def on_key(event):\n    if event.char == "a":\n        return "break"\nroot.bind("<Key>", on_key)'],
+    ['lambda から呼ぶコールバック', 'def on_key(e):\n    if e:\n        return "break"\nroot.bind("<Key>", lambda e: on_key(e))'],
     ['先に終了する', 'import sys\ndef f(n):\n    if n < 0:\n        sys.exit()\n    if n >= 0:\n        return n'],
     ['lambda から間接に呼ぶ', 'count = 0\ndef update():\n    global count\n    count += 1\ndef click(n):\n    update()\nbutton(command=lambda: click(1))'],
     ['__enter__ で作る', 'class A:\n    def __init__(self):\n        pass\n    def __enter__(self):\n        self.value = 1\n    def go(self):\n        self.value = 2'],
   ])('%s', (_label, source) => {
     expect(errors(source)).toEqual([])
+  })
+
+  it('ほかのファイルが読むファイルの return は出さない', () => {
+    const files = { 'main.py': 'from pkg import (\n    game,\n)' }
+    const source = 'def on_key(e):\n    if e:\n        return "break"'
+    expect(checkSource(py, source, true, 'pkg/game.py', files).filter(d => d.severity === 'error')).toEqual([])
   })
 
   it('ほかのファイルが読むファイルの global は出さない', () => {

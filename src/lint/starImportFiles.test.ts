@@ -11,7 +11,7 @@ describe('検査に添えるファイル', () => {
     },
   )
 
-  it.each(['import math', 'def f():\n    global x'])('import や global があれば渡す: %j', code => {
+  it.each(['import math', 'def f(): global x', 'def f():\n    pass'])('import や global や def があれば渡す: %j', code => {
     expect(filesForDiagnose(code, true, () => files)).toEqual(files)
   })
 

@@ -154,7 +154,7 @@ const RULES: Record<string, (p: Params) => Described> = {
     description: `使っていない変数「${p.name}」は、消したほうがいいです。`,
     reason: '入れた値をどこでも使っていません。名前の書き間違いかもしれません。',
     hint: p.call
-      ? `右側の処理が必要なら、「${p.name} =」だけを消してください。`
+      ? '右側の処理が必要なら、「=」とその左側だけを消してください。'
       : 'いらなければ、この代入を消してください。',
   }),
   string_concat: () => ({
@@ -203,14 +203,14 @@ function typeHintDescription(p: Params): string {
 function loopMutationHint(p: Params): string {
   // 足した要素も回したいとき（探索など）は、コピーを回すと途中で終わる
   if (['append', 'extend', 'insert', '+='].includes(p.method)) {
-    return `足した要素も処理するなら「while ${p.name}:」の中で「${p.name}.pop(0)」で取り出し、そうでなければ新しい list に足してください。`
+    return `足した要素も処理するなら「while i < len(${p.name}):」で「${p.name}[i]」を順に取り出し（i は 0 から 1 ずつ増やす）、そうでなければ新しい list に足してください。`
   }
   return `コピーの「${p.name}[:]」を回すか、残す要素を新しい list に入れてください。`
 }
 
 function returnBoolHint(p: Params): string {
   if (p.suggestion) return `「return ${p.suggestion}」と書いてください。`
-  return p.negated ? '条件の式に not を付けて、return してください。' : '条件の式を、そのまま return してください。'
+  return p.negated ? '条件の式の全体を ( ) で囲み、前に not を付けて return してください。' : '条件の式を、そのまま return してください。'
 }
 
 function starImportHint(p: Params): string {

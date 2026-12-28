@@ -1,4 +1,4 @@
-import ast as _ast, re as _re
+import ast as _ast
 
 # 書き方の形に関する Narapy 規則の違反。ctx は rules.py の _NarapyRlContext。
 # 違反は実行を止めるので、確定できる形だけを指摘し、迷うものは見逃す。
@@ -45,24 +45,41 @@ def _narapy_st_passed_names(tree):
     } & names
 
 
-def _narapy_st_lambda_calls_own(tree):
+def _narapy_st_lambda_calls(tree):
+    # lambda の中で呼んでいる自作の関数の名前
     names = {n.name for n in _ast.walk(tree) if isinstance(n, _NARAPY_ST_FUNCTIONS)}
-    return any(
-        isinstance(n, _ast.Call) and (getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)) in names
-        for outer in _ast.walk(tree) if isinstance(outer, _ast.Lambda) for n in _ast.walk(outer))
+    return {
+        getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)
+        for outer in _ast.walk(tree) if isinstance(outer, _ast.Lambda)
+        for n in _ast.walk(outer) if isinstance(n, _ast.Call)
+    } & names
+
+
+def _narapy_st_imports_name(text, stem):
+    try:
+        tree = _ast.parse(text)
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        # 書きかけのファイルは、読んでいるかもしれないとみなす
+        return True
+    for node in _ast.walk(tree):
+        if not isinstance(node, (_ast.Import, _ast.ImportFrom)):
+            continue
+        names = [a.name for a in node.names] + [getattr(node, 'module', None) or '']
+        if any(stem in name.split('.') for name in names):
+            return True
+    return False
 
 
 def _narapy_st_imported_elsewhere(ctx):
     # ほかのファイルがこのファイルを読むなら、そこでの使われ方は分からない
     stem = ctx.path.rsplit('/', 1)[-1].removesuffix('.py')
-    pattern = _re.compile(rf'^\s*(?:from|import)\b.*\b{_re.escape(stem)}\b', _re.MULTILINE)
     return stem == '__init__' or any(
-        name != ctx.path and pattern.search(text) for name, text in ctx.files.items())
+        name != ctx.path and _narapy_st_imports_name(text, stem) for name, text in ctx.files.items())
 
 
 def _narapy_st_check_global(ctx):
     # コールバックにする関数は引数や戻り値が使えず、global が必要になる。間接の呼び出しは追わない
-    if _narapy_st_passed_names(ctx.tree) or _narapy_st_lambda_calls_own(ctx.tree) \
+    if _narapy_st_passed_names(ctx.tree) or _narapy_st_lambda_calls(ctx.tree) \
             or _narapy_st_imported_elsewhere(ctx):
         return
     for node in _ast.walk(ctx.tree):
@@ -185,7 +202,9 @@ def _narapy_st_may_return_none(ctx, func, passed):
 
 
 def _narapy_st_check_missing_return(ctx):
-    passed = _narapy_st_passed_names(ctx.tree)
+    if _narapy_st_imported_elsewhere(ctx):
+        return
+    passed = _narapy_st_passed_names(ctx.tree) | _narapy_st_lambda_calls(ctx.tree)
     for func in _ast.walk(ctx.tree):
         if not isinstance(func, _NARAPY_ST_FUNCTIONS) or _narapy_st_may_return_none(ctx, func, passed):
             continue

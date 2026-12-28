@@ -370,25 +370,25 @@
         </form>
       </div>
       <div class="p-3">
-        <label class="flex items-start gap-3 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
-          <input id="syntaxHighlightToggle" type="checkbox" class="accent-accent mt-1 cursor-pointer" />
+        <label class="flex items-center justify-between gap-4 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
           <span><span class="block text-sm text-ink">構文をハイライト</span><span class="block text-xs text-muted">予約語や記号に色と日本語の呼び名を付け、再代入される変数（点線）と関数（実線）に下線を引く</span></span>
+          <input id="syntaxHighlightToggle" type="checkbox" role="switch" class="switch" />
         </label>
-        <label class="flex items-start gap-3 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
-          <input id="autoFormatToggle" type="checkbox" class="accent-accent mt-1 cursor-pointer" />
+        <label class="flex items-center justify-between gap-4 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
           <span><span class="block text-sm text-ink">整形を自動化</span><span class="block text-xs text-muted">実行するとき、コードを PEP8 に沿って自動で整形する</span></span>
+          <input id="autoFormatToggle" type="checkbox" role="switch" class="switch" />
         </label>
-        <label class="flex items-start gap-3 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
-          <input id="missingCallToggle" type="checkbox" class="accent-accent mt-1 cursor-pointer" checked />
+        <label class="flex items-center justify-between gap-4 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
           <span><span class="block text-sm text-ink">「()」の警告</span><span class="block text-xs text-muted">関数を「()」なしで書いたときの警告（波線・カード）を出す</span></span>
+          <input id="missingCallToggle" type="checkbox" role="switch" class="switch" checked />
         </label>
-        <label class="flex items-start gap-3 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
-          <input id="wordWrapToggle" type="checkbox" class="accent-accent mt-1 cursor-pointer" />
+        <label class="flex items-center justify-between gap-4 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
           <span><span class="block text-sm text-ink">長い行を折り返す</span><span class="block text-xs text-muted">画面の幅より長い行を、折り返して全部見えるようにする</span></span>
+          <input id="wordWrapToggle" type="checkbox" role="switch" class="switch" />
         </label>
-        <label class="flex items-start gap-3 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
-          <input id="narapyRulesToggle" type="checkbox" class="accent-accent mt-1 cursor-pointer" />
+        <label class="flex items-center justify-between gap-4 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
           <span><span class="block text-sm text-ink">Narapy 規則</span><span class="block text-xs text-muted">PEP8 より厳しい書き方の約束を調べる。違反がある間は実行できない</span></span>
+          <input id="narapyRulesToggle" type="checkbox" role="switch" class="switch" />
         </label>
       </div>
     </dialog>

@@ -42,7 +42,7 @@ export function buildDiagnosticMessage(d: Diagnostic, lines: readonly string[] =
 }
 
 // 文法エラーと区別できるようにする
-const RULE_NOTE = 'Narapy 規則（Python では動きます）'
+const RULE_NOTE = 'Narapy 規則'
 
 function describeSyntax(d: Diagnostic, lines: readonly string[]): Described {
   const errorType = d.errorType ?? 'SyntaxError'

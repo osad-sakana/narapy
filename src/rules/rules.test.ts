@@ -195,6 +195,9 @@ describe('正常に動くコードは確実なエラーにしない', () => {
     'class A:\n    def __init__(self, x):\n        log.append(x)\nm = map(A, [1, 2])\nlog = [0]\nprint(*m)\nprint(log[1])',
     'from collections import defaultdict\nclass A:\n    def __init__(self, *x):\n        log.append(1)\nd = defaultdict(A)\nlog = [0]\nd["k"]\nprint(log[1])',
     'class A:\n    def go(self, x):\n        log.append(x)\nm = map(getattr(A(), "go"), [1])\nlog = [0]\nprint(*m)\nprint(log[1])',
+    'class A:\n    def __init__(self, x):\n        self.log = log\n        self.log += [x]\nm = map(A, [1, 2])\nlog = [0]\nprint(*m)\nprint(log[1])',
+    'class W:\n    def write(self, s):\n        global n\n        n = 1\nw = W()\nn = 0\nprint("a", file=w)\n10 / n',
+    'from collections import defaultdict\nclass A:\n    def __init__(self):\n        self.log = log\n        self.log += [1]\nlog = []\na = A()\nd = defaultdict(a.__class__)\nlog = [0]\nd["k"]\nprint(log[1])',
     'def get(self):\n    global n\n    n = 2\nclass A:\n    v = property(get)\na = A()\nn = 0\na.v\n10 / n',
   ])('%s', source => {
     expect(errors(source)).toEqual([])

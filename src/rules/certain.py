@@ -76,11 +76,6 @@ def _narapy_ce_untrackable(tree):
     called = {id(n.func) for n in _ast.walk(tree) if isinstance(n, _ast.Call)}
     # 呼ばずに渡した自作の関数は、map やコルーチンのように後で動きうる
     deferred = {n.name for n in _ast.walk(tree) if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
-    # クラスは、外の値を変えうる処理（global・呼び出し・添字への代入）があるものだけ
-    deferred |= {n.name for n in _ast.walk(tree) if isinstance(n, _ast.ClassDef) and any(
-        isinstance(c, (_ast.Global, _ast.Nonlocal, _ast.Call))
-        or (isinstance(c, _ast.Subscript) and not isinstance(c.ctx, _ast.Load))
-        for c in _ast.walk(n))}
     for node in _ast.walk(tree):
         if isinstance(node, (_ast.Await, _ast.AsyncFunctionDef)):
             return True
@@ -94,9 +89,10 @@ def _narapy_ce_untrackable(tree):
         if isinstance(node, (_ast.Yield, _ast.YieldFrom, _ast.GeneratorExp)) \
                 or getattr(node, 'decorator_list', None):
             return True
+        # 自作クラスのメソッドは、呼び出しの形をしていない所（print の file、遅れて作るオブジェクトなど）でも
+        # 動きうる。追い切れないので、メソッドや呼び出しのあるクラスがあれば調べない
         if isinstance(node, _ast.ClassDef) and any(
-                isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))
-                and n.name.startswith('__') and n.name != '__init__' for n in _ast.walk(node)):
+                isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.Call)) for n in _ast.walk(node)):
             return True
         if isinstance(node, _ast.Name) and node.id in ('globals', 'locals', 'vars', 'exec', 'eval', 'setattr', 'getattr'):
             return True

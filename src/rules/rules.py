@@ -7,7 +7,7 @@ import ast as _ast, json as _json, re as _re, sys as _sys
 
 _NARAPY_RL_CONSTANT = _re.compile(r'[A-Z][A-Z0-9_]+')
 # 「_」で始まるが、外から使ってよい名前（namedtuple と Enum）
-_NARAPY_RL_NAMEDTUPLE = ('_replace', '_asdict', '_fields', '_make', '_field_defaults', '_value_', '_name_')
+_NARAPY_RL_NAMEDTUPLE = ('_replace', '_asdict', '_fields', '_make', '_field_defaults', '_value_', '_name_', '_exit')
 _NARAPY_RL_HINTS = ('int', 'float', 'str', 'bool', 'list', 'dict', 'set', 'tuple')
 _NARAPY_RL_SCOPES = (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)
 

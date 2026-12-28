@@ -52,15 +52,17 @@ function typingEntries(): CatalogEntry[] {
     { ...AT, kind: 'undefined_name', severity: 'error', name: 'pritn', suggestion: 'print' },
     { ...AT, kind: 'call_arguments', severity: 'error', name: 'greet', problem: 'missing', missing: ['name'] },
     { ...AT, kind: 'call_arguments', severity: 'error', name: 'greet', problem: 'too_many', expected: 0, given: 1 },
-    ...MISPLACED_PLACES.map(place => ({
-      ...AT, kind: 'misplaced_def' as const, severity: 'error' as const, place,
-      name: 'bark', className: 'Dog', parentName: 'run', parentLine: 1, useLine: 5, expectedIndent: 4,
-    })),
   ])
 }
 
 function warningEntries(): CatalogEntry[] {
-  const comparison = fromDiagnostics('警告', [{ ...AT, kind: 'unused_comparison', severity: 'warning' }])
+  const comparison = fromDiagnostics('警告', [
+    { ...AT, kind: 'unused_comparison', severity: 'warning' },
+    ...MISPLACED_PLACES.map(place => ({
+      ...AT, kind: 'misplaced_def' as const, severity: 'warning' as const, place,
+      name: 'bark', className: 'Dog', parentName: 'run', parentLine: 1, useLine: 5, expectedIndent: 4,
+    })),
+  ])
   const missingCall = toMissingCallProblems([
     { name: 'print', kind: 'expr', line: 1, col: 1, endCol: 6 },
     { name: 'is_ready', kind: 'if', line: 1, col: 4, endCol: 12 },

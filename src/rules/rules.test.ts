@@ -190,6 +190,9 @@ describe('正常に動くコードは確実なエラーにしない', () => {
     'import sys\ndef stop():\n    sys.exit()\ntry:\n    def f(x=stop()):\n        pass\n    1 / 0\nexcept SystemExit:\n    pass',
     'a = [1]\nb = [0]\nbig = max(a, b)\nbig += [5]\nprint(a[1])',
     'g = globals()\nn = 0\ng["n"] = 5\n10 / n',
+    'def f(x):\n    global n\n    n += 1\n    return x\nm = map(f, [1, 2])\nn = 0\nprint(*m)\n10 / n',
+    'log = []\nm = map(lambda x: log.append(x), [1, 2])\nn = len(log)\nsum(1 for _ in [0])\nlist(m)\nprint(log[1])',
+    'def get(self):\n    global n\n    n = 2\nclass A:\n    v = property(get)\na = A()\nn = 0\na.v\n10 / n',
   ])('%s', source => {
     expect(errors(source)).toEqual([])
     expect(() => py.runPython(source, { globals: py.toPy({}) })).not.toThrow()
@@ -214,6 +217,8 @@ describe('レビューで見つかった規則の誤検出', () => {
     'def f(a):\n    if a == 1:\n        MODE = 1\n    if a != 1:\n        MODE = 2',
     'class P:\n    def __init__(self):\n        self._hp = 1\nclass Q(P):\n    def f(self, other):\n        return other._hp',
     'credits = 3\nlicense = 3',
+    'def f(e):\n    name = None\n    match e:\n        case {"name": name}:\n            pass\n    label: str = name\n    return label',
+    'import os\ndef f():\n    os._exit(0)',
     'def f(x: int = ...):\n    pass',
     '_ = 1 in [1]',
   ])('%s', source => {

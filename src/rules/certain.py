@@ -74,7 +74,20 @@ def _narapy_ce_may_not_continue(node):
 def _narapy_ce_untrackable(tree):
     # 呼び出しの形をしていない所でコードが動く仕組みがあると値を追えないので、ファイルごと調べない
     called = {id(n.func) for n in _ast.walk(tree) if isinstance(n, _ast.Call)}
+    # 呼ばずに渡した自作の関数は、map やコルーチンのように後で動きうる
+    deferred = {n.name for n in _ast.walk(tree) if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
+    deferred |= {n.name for n in _ast.walk(tree) if isinstance(n, _ast.ClassDef)
+                 and any(isinstance(c, (_ast.Global, _ast.Nonlocal)) for c in _ast.walk(n))}
     for node in _ast.walk(tree):
+        if isinstance(node, (_ast.Await, _ast.AsyncFunctionDef)):
+            return True
+        if isinstance(node, _ast.Lambda) and any(
+                isinstance(n, (_ast.Call, _ast.NamedExpr)) for n in _ast.walk(node.body)):
+            return True
+        if isinstance(node, (_ast.Name, _ast.Attribute)) and isinstance(node.ctx, _ast.Load) \
+                and id(node) not in called \
+                and (node.id if isinstance(node, _ast.Name) else node.attr) in deferred:
+            return True
         if isinstance(node, (_ast.Yield, _ast.YieldFrom, _ast.GeneratorExp)) \
                 or getattr(node, 'decorator_list', None):
             return True

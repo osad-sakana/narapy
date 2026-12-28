@@ -92,6 +92,12 @@ def _narapy_ty_bindings(tree):
             bindings.setdefault(node.name, []).append(None)
         elif isinstance(node, _ast.alias):
             bindings.setdefault((node.asname or node.name).split('.')[0], []).append(None)
+        else:
+            # match の取り出しと except ... as で入る値
+            name = node.rest if isinstance(node, _ast.MatchMapping) else (
+                node.name if isinstance(node, (_ast.MatchAs, _ast.MatchStar, _ast.ExceptHandler)) else None)
+            if name:
+                bindings.setdefault(name, []).append(None)
     return bindings
 
 

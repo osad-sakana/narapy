@@ -26,7 +26,12 @@ describe('正しいコードは違反にしない', () => {
     ['const_reassign', 'from mypkg import GUI\nGUI = GUI.Window()'],
     ['mutable_default', 'from mylib import Counter\ndef f(c=Counter()):\n    pass'],
     ['type_hint', 'a: list[int] = []\na.append(1)\na: list[str] = []'],
-    ['bool_name', 'IS_OK = 1 > 0\n合格 = 1 > 0'.replace('合格 = 1 > 0', '')],
+    ['bool_name', 'IS_OK = 1 > 0'],
+    ['type_hint', 'def fail():\n    raise ValueError("x")\ndef g(n: int) -> int:\n    if n > 0:\n        fail()\n    else:\n        fail()'],
+    ['type_hint', 'def fail():\n    raise ValueError("x")\ndef g() -> int:\n    try:\n        fail()\n    finally:\n        print(1)'],
+    ['type_hint', 'def fail():\n    raise ValueError("x")\ndef g() -> int:\n    x = fail()'],
+    ['type_hint', 'import itertools\nc = itertools.count()\ndef g() -> int:\n    for i in c:\n        print(i)'],
+    ['const_mutate', 'class A:\n    DATA = {}\n    def __init__(self, q):\n        self.DATA, self.n = q, 1\n    def put(self, k):\n        self.DATA[k] = 1'],
   ])('%s: %s', (code, source) => {
     const found = codes(source)
     // 入れ子のクラスは、自分の定数の再代入だけを指摘する
@@ -60,7 +65,25 @@ describe('直し方の名前', () => {
   })
 })
 
+describe('定数の作り直し', () => {
+  it.each(['NAME = "abc"\nNAME = NAME.upper()', 'COLORS = [1]\nCOLORS = COLORS.copy()'])('%s', source => {
+    expect(codes(source)).toContain('const_reassign')
+  })
+})
+
+describe('メソッドの名前の案', () => {
+  it('インスタンス属性とぶつかるなら出さない', () => {
+    const source = 'class A:\n    def f(self):\n        self.is_alive = 1\n    def isAlive(self):\n        pass'
+    expect(checkSource(py, source).find(d => d.code === 'snake_case')?.params?.suggestion).toBe('')
+  })
+})
+
 describe('文言', () => {
+  it('案が無い __名前__ でも、空の「」を出さない', () => {
+    const d = { kind: 'rule', code: 'dunder', params: { name: '__sum__', suggestion: '' } }
+    expect(describeRule(d as unknown as Diagnostic).hint).not.toContain('「」')
+  })
+
   const translate = (raw: string) => translatePythonError(raw)!
 
   it.each(['attribute', 'subscript'])('%s への = は、比較の == を案内する', target => {

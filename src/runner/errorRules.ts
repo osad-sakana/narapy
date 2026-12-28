@@ -34,6 +34,7 @@ const TARGETS: Record<string, string> = {
   'list comprehension': 'リスト内包表記',
   'generator expression': 'ジェネレータ式',
   'set display': '集合そのもの',
+  'named expression': '「:=」の式',
   'set comprehension': '集合内包表記',
   'dict comprehension': '辞書内包表記',
   tuple: 'タプル',

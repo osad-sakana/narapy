@@ -30,6 +30,10 @@ class _NarapyRlContext:
         self.all_names = set(self.bindings)
         self.attribute_names = {n.attr for n in _ast.walk(tree) if isinstance(n, _ast.Attribute)}
         self.attribute_names |= {n.name for n in _ast.walk(tree) if isinstance(n, _NARAPY_RL_SCOPES)}
+        self.attribute_names |= {
+            n.id for n in _ast.walk(tree) if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Store)
+            and isinstance(self.scope_of.get(id(n)), _ast.ClassDef)
+        }
         self.first_store = {}
         for node in _ast.walk(tree):
             if isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Store):

@@ -35,11 +35,14 @@ def _narapy_rl_merge(bound, results):
     return bound.union(frozenset.intersection(*remaining)) if remaining else bound
 
 
-def _narapy_cn_wraps(statement, name):
+def _narapy_cn_wraps(ctx, statement, name):
     # GUI = GUI() や GUI = GUI.Window() のように、同じ名前を包み直す代入
     if not (isinstance(statement, _ast.Assign) and isinstance(statement.value, _ast.Call)):
         return False
     root = statement.value.func
+    # NAME = NAME.upper() は値の作り直しなので、除くのは import した名前だけ
+    if isinstance(root, _ast.Attribute) and name not in ctx.imported:
+        return False
     while isinstance(root, _ast.Attribute):
         root = root.value
     return isinstance(root, _ast.Name) and root.id == name
@@ -55,7 +58,7 @@ def _narapy_rl_reassign_block(ctx, body, bound, outer):
         for node in _narapy_rl_stored_names(statement):
             if not _NARAPY_RL_CONSTANT.fullmatch(node.id):
                 continue
-            wraps = _narapy_cn_wraps(statement, node.id)
+            wraps = _narapy_cn_wraps(ctx, statement, node.id)
             if (node.id in bound or node.id in outer) and not wraps:
                 ctx.add(node, 'const_reassign', name=node.id)
             bound = bound | {node.id}
@@ -124,6 +127,12 @@ def _narapy_cn_attributes(cls):
                         found.setdefault(target.attr, []).append(node.value)
                     else:
                         later.append((target.attr, node.value))
+    # self.DATA, self.n = q, 1 のように分割代入したものは、中身が分からない
+    for node in _ast.walk(cls):
+        if isinstance(node, (_ast.Tuple, _ast.List)) and isinstance(node.ctx, _ast.Store):
+            for element in node.elts:
+                if isinstance(element, _ast.Attribute) and element.attr in found:
+                    found[element.attr].append(None)
     for name, value in later:
         if name in found:
             found[name].append(value)

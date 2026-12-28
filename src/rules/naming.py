@@ -129,7 +129,8 @@ def _narapy_nm_check_case(ctx):
                 ctx.add(node, 'pascal_case', name=name, suggestion=_narapy_nm_free(ctx, _narapy_nm_pascal(name)))
         elif _narapy_nm_needs_snake(name) and name not in ctx.imported:
             seen.add(name)
-            ctx.add(node, 'snake_case', name=name, suggestion=_narapy_nm_free(ctx, _narapy_nm_snake(name)))
+            ctx.add(node, 'snake_case', name=name, suggestion=_narapy_nm_free(
+                ctx, _narapy_nm_snake(name), _narapy_nm_is_member(ctx, node)))
     for node in _ast.walk(ctx.tree):
         # self.myScore のような属性
         if isinstance(node, _ast.Attribute) and isinstance(node.ctx, _ast.Store) \
@@ -258,7 +259,7 @@ def _narapy_nm_is_member(ctx, node):
     # self.x やメソッドのように、「名前.属性」の形で使うもの
     if isinstance(node, _ast.Attribute):
         return True
-    return isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)) \
+    return isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.Name)) \
         and isinstance(ctx.scope_of.get(id(node)), _ast.ClassDef)
 
 
@@ -277,7 +278,8 @@ def _narapy_nm_check_bool(ctx):
         elif not snake.startswith(_NARAPY_NM_BOOL_PREFIXES):
             suggestion = f'IS_{bare}' if _narapy_nm_is_upper(bare) else f'is_{snake}'
             suggestion = name[:len(name) - len(bare)] + suggestion
-            ctx.add(node, 'bool_name', name=name, target=target, suggestion=_narapy_nm_free(ctx, suggestion, _narapy_nm_is_member(ctx, node)))
+            ctx.add(node, 'bool_name', name=name, target=target, suggestion=_narapy_nm_free(
+                ctx, suggestion, _narapy_nm_is_member(ctx, node)))
         elif _re.match(r'(is|has|can|should)_not_', snake) and not _narapy_nm_needs_snake(name):
             positive = snake.replace('_not_', '_', 1)
             positive = positive.upper() if _narapy_nm_is_upper(bare) else positive

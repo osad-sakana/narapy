@@ -36,7 +36,9 @@ const RULES: Record<string, (p: Params) => Described> = {
   dunder: p => ({
     description: `「${p.name}」のような「__」で囲んだ名前は、自分で作らないようにするべきです。`,
     reason: '「__名前__」は、Python が特別な意味で使うために取ってある名前です。',
-    hint: `「${p.suggestion}」のように、前後の「__」を外してください。`,
+    hint: p.suggestion
+      ? `「${p.suggestion}」のように、前後の「__」を外してください。`
+      : '前後の「__」を外した、別の名前に変えてください。',
   }),
   type_hint: p => ({
     description: typeHintDescription(p),

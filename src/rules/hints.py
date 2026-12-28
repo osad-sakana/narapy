@@ -89,15 +89,26 @@ def _narapy_ht_is_placeholder(statement):
     return isinstance(statement, _ast.Expr) and isinstance(statement.value, _ast.Constant)
 
 
-def _narapy_ht_may_not_return(ctx, last):
-    if isinstance(last, _ast.For):
-        return not isinstance(last.iter, (_ast.List, _ast.Tuple, _ast.Name)) \
-            and not (isinstance(last.iter, _ast.Call) and isinstance(last.iter.func, _ast.Name)
-                     and last.iter.func.id == 'range')
-    if not (isinstance(last, _ast.Expr) and isinstance(last.value, _ast.Call)):
-        return False
-    func = last.value.func
-    return not isinstance(func, _ast.Name) or func.id in ctx.bindings
+def _narapy_ht_may_not_return(ctx, func):
+    # 分岐の中まで追わず、戻ってこないかもしれないものが 1 つでもあれば指摘しない
+    for node in _ast.walk(func):
+        if isinstance(node, (_ast.Raise, _ast.While, _ast.Assert, _ast.Await)) or _narapy_ce_is_exit(node):
+            return True
+        # 自作や import した関数、メソッドは、例外を出して終わるかもしれない
+        if isinstance(node, _ast.Call) \
+                and not (isinstance(node.func, _ast.Name) and node.func.id not in ctx.bindings):
+            return True
+        if isinstance(node, _ast.For) and not _narapy_ht_is_finite(ctx, node.iter):
+            return True
+    return False
+
+
+def _narapy_ht_is_finite(ctx, iterable):
+    if isinstance(iterable, (_ast.List, _ast.Tuple)):
+        return True
+    if isinstance(iterable, _ast.Name):
+        return ctx.types.get(iterable.id) in ('list', 'tuple', 'str', 'dict', 'set')
+    return isinstance(iterable, _ast.Call) and isinstance(iterable.func, _ast.Name) and iterable.func.id == 'range'
 
 
 def _narapy_ht_check_missing_return(ctx, node):
@@ -111,10 +122,7 @@ def _narapy_ht_check_missing_return(ctx, node):
     if returns is None or any(r.value is not None for r in returns):
         return
     # 戻ってこないことがある関数は、return が無くてもよい
-    if any(isinstance(n, (_ast.Raise, _ast.While, _ast.Assert)) or _narapy_ce_is_exit(n) for n in _ast.walk(node)):
-        return
-    # 最後が自作の関数の呼び出しや終わらないかもしれない for なら、戻ってくるか分からない
-    if _narapy_ht_may_not_return(ctx, node.body[-1]):
+    if _narapy_ht_may_not_return(ctx, node):
         return
     ctx.add(node, 'type_hint', name=node.name, where='return', actual='NoneType',
             expected=_ast.unparse(node.returns))

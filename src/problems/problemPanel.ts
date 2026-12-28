@@ -1,4 +1,4 @@
-import { problemView } from './problemView'
+import { problemView, reasonLabel } from './problemView'
 import type { ProblemItem, ProblemView } from './problemView'
 
 export interface ProblemPanelHooks {
@@ -85,7 +85,7 @@ export function buildProblemCard(item: ProblemItem, lines: readonly string[], ho
   li.append(head)
   if (view.hasSource) li.append(excerpt(view))
 
-  if (view.reason) li.append(helpRow('原因', view.reason))
+  if (view.reason) li.append(helpRow(reasonLabel(view.badge), view.reason))
   if (view.hint) li.append(helpRow('直し方', view.hint))
   if (view.fix) li.append(fixedExcerpt(view, view.fix))
   return li

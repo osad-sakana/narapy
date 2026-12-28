@@ -36,6 +36,11 @@ export function badgeLabel(item: Pick<ProblemItem, 'severity' | 'isRule'>): Badg
   return item.severity === 'error' ? 'エラー' : '警告'
 }
 
+// 規則の説明は「なぜその約束があるか」で、エラーの原因ではない
+export function reasonLabel(badge: BadgeLabel): '原因' | '理由' {
+  return badge.startsWith('Narapy') ? '理由' : '原因'
+}
+
 export interface ProblemView {
   readonly severity: 'error' | 'warning'
   // カード左上のバッジ

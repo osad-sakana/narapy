@@ -29,9 +29,13 @@ describe('bool の名前の直し方', () => {
     expect(found('DEBUG = True').params).toMatchObject({ suggestion: 'IS_DEBUG', should: 'SHOULD_DEBUG' })
   })
 
+  it('is_ 側がぶつかるときも、意味を添える', () => {
+    expect(hint('is_alive = 1\nalive = True')).toBe('する・しないを指示するなら「should_alive」に変えてください。')
+  })
+
   it('ぶつかる候補は出さない', () => {
     const source = 'should_reverse = 1\ndef f(reverse=False):\n    pass'
-    expect(hint(source)).toBe('「reverse」→「is_reverse」に変えてください。')
+    expect(hint(source)).toBe('状態を表すなら「is_reverse」に変えてください。')
   })
 
   it('関数の名前は is_ だけ', () => {

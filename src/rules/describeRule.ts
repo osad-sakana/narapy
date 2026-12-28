@@ -128,12 +128,13 @@ function starImportHint(p: Params): string {
 
 // 名前だけでは状態か指示か分からないので、意味を添えて 2 つの案を出す
 function boolNameHint(p: Params): string {
-  if (!p.suggestion || !p.should) return renameHint(p.name, p.suggestion || p.should || '')
-  const state = `状態を表すなら「${p.suggestion}」`
-  const order = `する・しないを指示するなら「${p.should}」`
-  // 引数は指示のことが多い
-  const choices = p.target === 'argument' ? [order, state] : [state, order]
-  return `${choices.join('、')}に変えてください。`
+  // 関数の案は is_ だけ
+  if (p.target === 'function') return renameHint(p.name, p.suggestion)
+  const state = p.suggestion ? `状態を表すなら「${p.suggestion}」` : ''
+  const order = p.should ? `する・しないを指示するなら「${p.should}」` : ''
+  // 引数は指示のことが多い。片方がぶつかって残り 1 つでも、どの意味の案かを伝える
+  const choices = (p.target === 'argument' ? [order, state] : [state, order]).filter(Boolean)
+  return choices.length ? `${choices.join('、')}に変えてください。` : renameHint(p.name, '')
 }
 
 function renameHint(name: string, suggestion: string): string {

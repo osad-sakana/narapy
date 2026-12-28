@@ -11,12 +11,12 @@ const rule = (code: string, severity: 'error' | 'warning', params: Record<string
 describe('Narapy 規則の表示', () => {
   it('違反は「するべきです」、提案は「したほうがいいです」', () => {
     const [error, warning] = toProblemItems([
-      rule('bool_name', 'error', { name: 'alive', suggestion: 'is_alive', target: 'variable' }),
+      rule('bool_name', 'error', { name: 'alive', suggestion: 'is_alive', should: 'should_alive', target: 'variable' }),
       rule('multi_statement', 'warning'),
     ])
     expect(error).toMatchObject({ isRule: true, severity: 'error' })
     expect(error.title).toMatch(/べきです。$/)
-    expect(error.hint).toContain('「alive」→「is_alive」')
+    expect(error.hint).toContain('状態を表すなら「is_alive」')
     expect(error.reason).toContain('Python では動きます')
     expect(warning).toMatchObject({ isRule: true, severity: 'warning' })
     expect(warning.title).toMatch(/ほうがいいです。$/)

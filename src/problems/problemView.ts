@@ -27,12 +27,15 @@ export interface ProblemItem {
   readonly dismissable?: boolean
   // true なら Narapy 規則。severity が warning のものは提案として青で出す
   readonly isRule?: boolean
+  // true なら、実行する前に確実に起きると分かったエラー
+  readonly beforeRun?: boolean
 }
 
-export type BadgeLabel = 'エラー' | '警告' | 'Narapy規則違反' | 'Narapy規則提案'
+export type BadgeLabel = 'エラー' | '実行前エラー' | '警告' | 'Narapy規則違反' | 'Narapy規則提案'
 
-export function badgeLabel(item: Pick<ProblemItem, 'severity' | 'isRule'>): BadgeLabel {
+export function badgeLabel(item: Pick<ProblemItem, 'severity' | 'isRule' | 'beforeRun'>): BadgeLabel {
   if (item.isRule) return item.severity === 'error' ? 'Narapy規則違反' : 'Narapy規則提案'
+  if (item.beforeRun) return '実行前エラー'
   return item.severity === 'error' ? 'エラー' : '警告'
 }
 

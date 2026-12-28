@@ -40,6 +40,7 @@ describe('Narapy 規則の表示', () => {
       { ...base, kind: 'runtime_error', severity: 'error', code: 'zero_division', errorType: 'ZeroDivisionError', params: {} },
     ])
     expect(item.errorType).toBe('ZeroDivisionError')
+    expect(item.beforeRun).toBe(true)
     expect(item.isRule).toBeUndefined()
   })
 })

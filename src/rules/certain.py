@@ -38,6 +38,8 @@ class _NarapyCeValue:
     # type は組み込み型の名前。known のときだけ value が使える
     def __init__(self, type_name, value=None, known=False):
         self.type, self.value, self.known = type_name, value, known
+        # (t, t) を重ねた値でも時間がかからないように、作る時に一度だけ調べる
+        self.nested = known and type_name in ('list', 'tuple') and any(_narapy_ce_mutable(e) for e in value)
 
     def sample(self):
         return self.value if self.known else _NARAPY_CE_SAMPLES[self.type]
@@ -65,8 +67,7 @@ def _narapy_ce_mutable(value):
 
 
 def _narapy_ce_nested(value):
-    return value is not None and value.known and value.type in ('list', 'tuple') \
-        and any(_narapy_ce_mutable(e) for e in value.value)
+    return value is not None and value.nested
 
 
 def _narapy_ce_sequence(symbol, left, right):
@@ -173,6 +174,7 @@ class _NarapyCeRun:
         if _narapy_ce_untrackable(tree):
             raise _NarapyCeStop()
         self.env = {}
+        self.forgotten = 0
         self.bindings = _narapy_ce_binding_counts(tree)
         self.functions, self.user_names = {}, set()
         # どれかの関数の中に終了・無限ループがありうると、呼び出しの先は追えない
@@ -197,6 +199,16 @@ class _NarapyCeRun:
 
     def forget_all(self):
         self.env.clear()
+        self.forgotten += 1
+
+    def eval_pair(self, first, second):
+        # second の中の呼び出しで first の list が変わりうるときは、型だけを残す
+        left = self.eval(first)
+        before = self.forgotten
+        right = self.eval(second)
+        if before != self.forgotten and _narapy_ce_mutable(left):
+            left = _NarapyCeValue(left.type)
+        return left, right
 
     def unknown_call(self):
         # 何をするか分からない呼び出し。先が実行されると言えなければ打ち切る
@@ -221,6 +233,8 @@ class _NarapyCeRun:
         for part in node.values:
             if isinstance(part, _ast.FormattedValue):
                 self.eval(part.value)
+                if part.format_spec is not None:
+                    self.skip([part.format_spec])
         return _NarapyCeValue('str')
 
     def eval_Name(self, node):
@@ -242,15 +256,16 @@ class _NarapyCeRun:
         return _NarapyCeValue(type_name, build(kept), True)
 
     def eval_Dict(self, node):
-        keys = [None if k is None else self.eval(k) for k in node.keys]
-        for value in node.values:
+        keys = []
+        for key, value in zip(node.keys, node.values):
+            keys.append(None if key is None else self.eval(key))
             self.eval(value)
         if all(k is not None and k.known and k.type in ('str', 'int') for k in keys):
             return _NarapyCeValue('dict', {k.value: None for k in keys}, True)
         return _NarapyCeValue('dict')
 
     def eval_BinOp(self, node):
-        left, right = self.eval(node.left), self.eval(node.right)
+        left, right = self.eval_pair(node.left, node.right)
         entry = _NARAPY_CE_BINOPS.get(type(node.op))
         if entry is None or left is None or right is None:
             return None
@@ -322,11 +337,11 @@ class _NarapyCeRun:
             self.forget_all()
 
     def eval_Subscript(self, node):
-        target = self.eval(node.value)
         if isinstance(node.slice, _ast.Slice):
+            self.eval(node.value)
             self.skip([node.slice])
             return None
-        key = self.eval(node.slice)
+        target, key = self.eval_pair(node.value, node.slice)
         if target is None or key is None or not target.known or not key.known:
             return None
         name = node.value.id if isinstance(node.value, _ast.Name) else ''
@@ -493,17 +508,28 @@ class _NarapyCeRun:
         # a, b = ... の個数の違いを調べ、分かる値は名前ごとに覚える
         if value is None or not value.known or value.type not in (*_NARAPY_CE_SEQUENCES, 'dict'):
             return
+        earlier = node.targets[:node.targets.index(target)]
+        if _narapy_ce_mutable(value) and any(not isinstance(t, _ast.Name) for t in earlier):
+            return
         starred = any(isinstance(e, _ast.Starred) for e in target.elts)
         need, actual = len(target.elts) - starred, len(value.value)
         if actual < need or (actual > need and not starred):
             _narapy_ce_fail(node, 'unpack', 'ValueError', expected=need, actual=actual,
                             atLeast='yes' if starred else 'no')
-        if starred or value.type not in ('list', 'tuple'):
+        if starred or value.type not in ('list', 'tuple') or not self.plain_target(target):
             return
         literal = isinstance(node.value, (_ast.List, _ast.Tuple)) and len(node.targets) == 1
         for name, element in zip(target.elts, value.value):
             if isinstance(name, _ast.Name) and (literal or not _narapy_ce_mutable(element)):
                 self.assign(name, element)
+
+    def plain_target(self, target):
+        # 代入先に呼び出しや同じ名前があると、書いた順に値が変わるので追わない
+        inner = list(_ast.walk(target))
+        if any(isinstance(n, (_ast.Call, _ast.NamedExpr)) for n in inner):
+            return False
+        names = [n.id for n in inner if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Store)]
+        return len(names) == len(set(names))
 
     def assignment(self, node):
         raw = self.eval(node.value)
@@ -580,6 +606,7 @@ class _NarapyCeRun:
             self.assignment(node)
         elif isinstance(node, _ast.AnnAssign) and node.value is not None:
             self.assign(node.target, self.shared(node.value, self.eval(node.value), 1))
+            self.skip([node.annotation])
         elif isinstance(node, _ast.AugAssign):
             binop = _ast.BinOp(left=_ast.copy_location(_ast.Name(id='', ctx=_ast.Load()), node), op=node.op, right=node.value)
             current = self.env.get(node.target.id) if isinstance(node.target, _ast.Name) else None

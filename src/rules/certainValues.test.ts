@@ -72,7 +72,24 @@ describe('値を追って見つけるエラー', () => {
     'a = [[1]]\nb = sorted(a)\nc = b[0]\nc += [2]\nprint(a[0][1])',
     'a = [[1]]\nb = [r for r in a]\nc = b[0]\nc += [2]\nprint(a[0][1])',
     'x = [0]\nx[0] = 1\nprint(1 / x[0])',
+    'q = [1, 2, 3]\na, b, c = q + [q.pop(0)]',
+    'q = [0, 1, 2]\nr = q + [q.pop(0)]\nprint(1 / r[0])',
+    'q = [1, 2]\nr = q + [q.append(3)]\nprint(r[3])',
+    'a = [1]\nb = a * len([a.append(2)])\nprint(b[1])',
+    'a = [1]\nprint(a[len([a.append(2)])])',
+    'a, (a, b) = 0, (1, 2)\nprint(1 / a)',
+    'def g():\n    global x\n    x = 5\n    return 0\ny = [0]\nx, y[g()] = 0, 1\nprint(1 / x)',
+    'y = [0, 0]\nx, y[(x := 1)] = 0, 5\nprint(1 / x)',
+    'a = [1]\na[1:] = b, c = a\nprint(b, c)',
+    'x = 0\ndef f():\n    global x\n    x = 1\nd = {1: f(), 1 / x: 2}',
+    'x = 0\nf"{1:{(x := 5)}}"\nprint(1 / x)',
+    'x = 0\ny: (x := 1) = 0\nprint(1 / x)',
   ])('出さない: %j', (source) => {
     expect(errors(source)).toEqual([])
   })
 })
+
+it('tuple を重ねても時間がかからない', () => {
+  const source = `t = (1,)\n${'t = (t, t)\n'.repeat(40)}print(1)`
+  expect(errors(source)).toEqual([])
+}, 5_000)

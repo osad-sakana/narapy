@@ -137,7 +137,7 @@ export const RULE_SAMPLES: readonly (readonly [code: string, severity: 'error' |
   ['compare_literal', 'error', { op: '==', value: 'True', suggestion: 'x' }],
   ['bare_except', 'error', {}],
   ['star_import', 'error', { module: 'math' }],
-  ['bool_name', 'error', { name: 'alive', suggestion: 'is_alive', target: 'variable' }],
+  ['bool_name', 'error', { name: 'alive', suggestion: 'is_alive', should: 'should_alive', target: 'variable' }],
   ['negative_bool', 'warning', { name: 'is_not_alive', suggestion: 'is_alive' }],
   ['multi_statement', 'warning', {}],
 ]

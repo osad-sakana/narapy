@@ -200,7 +200,7 @@ def _narapy_nm_bool_arguments(ctx):
         defaults = [None] * (len(args) - len(func.args.defaults)) + func.args.defaults
         for arg, default in [*zip(args, defaults), *zip(func.args.kwonlyargs, func.args.kw_defaults)]:
             if _narapy_nm_is_bool_argument(arg, default):
-                yield arg, arg.arg, 'variable'
+                yield arg, arg.arg, 'argument'
 
 
 def _narapy_nm_unpacked_bools(ctx):
@@ -276,10 +276,15 @@ def _narapy_nm_check_bool(ctx):
             # is_ を足すと不自然な名前になるので、案は出さない
             ctx.add(node, 'bool_name', name=name, target=target, suggestion='')
         elif not snake.startswith(_NARAPY_NM_BOOL_PREFIXES):
-            suggestion = f'IS_{bare}' if _narapy_nm_is_upper(bare) else f'is_{snake}'
-            suggestion = name[:len(name) - len(bare)] + suggestion
-            ctx.add(node, 'bool_name', name=name, target=target, suggestion=_narapy_nm_free(
-                ctx, suggestion, _narapy_nm_is_member(ctx, node)))
+            member = _narapy_nm_is_member(ctx, node)
+
+            def candidate(prefix):
+                word = f'{prefix.upper()}_{bare}' if _narapy_nm_is_upper(bare) else f'{prefix}_{snake}'
+                return _narapy_nm_free(ctx, name[:len(name) - len(bare)] + word, member)
+
+            # 指示（するかどうか）なら should_ が自然なので、値の名前には両方の案を出す
+            ctx.add(node, 'bool_name', name=name, target=target, suggestion=candidate('is'),
+                    should='' if target == 'function' else candidate('should'))
         elif _re.match(r'(is|has|can|should)_not_', snake) and not _narapy_nm_needs_snake(name):
             positive = snake.replace('_not_', '_', 1)
             positive = positive.upper() if _narapy_nm_is_upper(bare) else positive

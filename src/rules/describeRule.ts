@@ -98,7 +98,7 @@ const RULES: Record<string, (p: Params) => Described> = {
       ? `True / False を返す関数「${p.name}」の名前は、is_ / has_ / can_ / should_ で始めるべきです。`
       : `True / False を入れる「${p.name}」の名前は、is_ / has_ / can_ / should_ で始めるべきです。`,
     reason: '名前を読むだけで「はい・いいえ」の値だと分かります。',
-    hint: renameHint(p.name, p.suggestion),
+    hint: boolNameHint(p),
   }),
   negative_bool: p => ({
     description: `「${p.name}」は、否定の形でない名前にしたほうがいいです。`,
@@ -124,6 +124,16 @@ function starImportHint(p: Params): string {
     : `「import ${p.module}」か「from ${p.module} import 名前」と書いてください。`
   if (!p.file) return fix
   return `定数（大文字の名前）だけのファイルなら「import *」で読めます。「${p.file}」の ${p.line} 行目を直すか、${fix}`
+}
+
+// 名前だけでは状態か指示か分からないので、意味を添えて 2 つの案を出す
+function boolNameHint(p: Params): string {
+  if (!p.suggestion || !p.should) return renameHint(p.name, p.suggestion || p.should || '')
+  const state = `状態を表すなら「${p.suggestion}」`
+  const order = `する・しないを指示するなら「${p.should}」`
+  // 引数は指示のことが多い
+  const choices = p.target === 'argument' ? [order, state] : [state, order]
+  return `${choices.join('、')}に変えてください。`
 }
 
 function renameHint(name: string, suggestion: string): string {

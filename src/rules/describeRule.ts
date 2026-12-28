@@ -36,9 +36,7 @@ const RULES: Record<string, (p: Params) => Described> = {
     hint: `「${p.suggestion}」のように、前後の「__」を外してください。`,
   }),
   type_hint: p => ({
-    description: p.where === 'return'
-      ? `「${p.name}」は、型ヒントのとおり ${p.expected} を返すようにするべきです。`
-      : `「${p.name}」には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`,
+    description: typeHintDescription(p),
     reason: `ここは ${p.actual} の値です。型ヒントは、読む人との約束です。`,
     hint: '値を型ヒントに合わせるか、型ヒントの方を直してください。',
   }),
@@ -50,7 +48,10 @@ const RULES: Record<string, (p: Params) => Described> = {
   assign_none: p => ({
     description: `「${p.method}()」の結果は、代入しないようにするべきです。`,
     reason: `「${p.method}()」は「${p.name}」そのものを書き換えて、None を返します。`,
-    hint: `「${p.name}.${p.method}(...)」とだけ書いてください。`,
+    // name が式のときは、先に変数へ入れないと書き換えた結果が残らない
+    hint: p.name.includes('(')
+      ? `先に「${p.name}」を変数に入れて、次の行で「変数.${p.method}(...)」と書いてください。`
+      : `「${p.name}.${p.method}(...)」とだけ書いてください。`,
   }),
   stdlib_filename: p => ({
     description: `ファイル名「${p.name}.py」は、変えるべきです。`,
@@ -99,13 +100,19 @@ const RULES: Record<string, (p: Params) => Described> = {
   negative_bool: p => ({
     description: `「${p.name}」は、否定の形でない名前にしたほうがいいです。`,
     reason: '「not」を付けて使うと二重の否定になり、読み違えます。',
-    hint: `「${p.suggestion}」のように、肯定の形にしてください。`,
+    hint: p.suggestion ? `「${p.suggestion}」のように、肯定の形にしてください。` : '肯定の形の、別の名前に変えてください。',
   }),
   multi_statement: () => ({
     description: '1 行には、文を 1 つだけ書いたほうがいいです。',
     reason: '1 行に詰め込むと、どこで何をしているか読み取りにくくなります。',
     hint: '改行して、次の行に書いてください。',
   }),
+}
+
+function typeHintDescription(p: Params): string {
+  if (p.where === 'return') return `「${p.name}」は、型ヒントのとおり ${p.expected} を返すようにするべきです。`
+  if (p.where === 'element') return `「${p.name}」の要素には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
+  return `「${p.name}」には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
 }
 
 function renameHint(name: string, suggestion: string): string {

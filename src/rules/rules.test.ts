@@ -7,7 +7,7 @@ let py: PyodideInterface
 // 本番の補完 Worker と同じ順で、同じグローバルへ読み込む
 const PYTHON_SOURCES = [
   '../lint/missingCall.py', '../names/nameMarks.py', '../lint/misplacedDef.py', '../lint/diagnose.py',
-  './infer.py', './certain.py', './naming.py', './rules.py',
+  './infer.py', './certain.py', './naming.py', './constants.py', './hints.py', './rules.py',
 ]
 
 beforeAll(async () => {

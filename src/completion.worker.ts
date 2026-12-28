@@ -7,6 +7,8 @@ import diagnoseSource from './lint/diagnose.py?raw'
 import inferSource from './rules/infer.py?raw'
 import certainSource from './rules/certain.py?raw'
 import namingSource from './rules/naming.py?raw'
+import constantsSource from './rules/constants.py?raw'
+import hintsSource from './rules/hints.py?raw'
 import rulesSource from './rules/rules.py?raw'
 import misplacedDefSource from './lint/misplacedDef.py?raw'
 import nameMarksSource from './names/nameMarks.py?raw'
@@ -128,6 +130,8 @@ async function init(): Promise<void> {
   py.runPython(inferSource)
   py.runPython(certainSource)
   py.runPython(namingSource)
+  py.runPython(constantsSource)
+  py.runPython(hintsSource)
   py.runPython(rulesSource)
   py.runPython(typeLabelsSource)
 

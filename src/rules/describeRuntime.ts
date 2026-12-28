@@ -53,7 +53,7 @@ const ERRORS: Record<string, (p: Params) => Described> = {
 
 export function describeRuntime(d: Diagnostic): Described {
   const build = ERRORS[d.code ?? '']
-  if (!build) return { description: `実行すると ${d.errorType ?? 'エラー'} になります。` }
+  if (!build) return { description: '実行するとエラーになります。' }
   const described = build(d.params ?? {})
   return described
 }

@@ -35,7 +35,7 @@ interface Described {
 // 原因（reason）は長くなるのでホバーには含めず、問題カードにだけ出す
 export function buildDiagnosticMessage(d: Diagnostic, lines: readonly string[] = []): string {
   const { description, hint } = describe(d, lines)
-  // ホバーにもカードと同じく、エラー名を先頭に付ける（確実なエラーは本文に名前が無い）
+  // 確実なエラーは本文にエラー名が無いので、ホバーでは先頭に付ける
   const title = d.kind === 'runtime_error' ? `${d.errorType}: ${description}` : description
   const message = hint ? `${title}\n${hint}` : title
   return d.kind === 'rule' ? `${RULE_NOTE}\n${message}` : message

@@ -78,7 +78,16 @@ def _narapy_ce_untrackable(tree):
     deferred = {n.name for n in _ast.walk(tree) if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
     deferred |= {n.name for n in _ast.walk(tree) if isinstance(n, _ast.ClassDef)
                  and any(isinstance(c, (_ast.Global, _ast.Nonlocal)) for c in _ast.walk(n))}
+    rebound = _narapy_ce_binding_counts(tree)
     for node in _ast.walk(tree):
+        # map / filter は後で呼ぶので、組み込み以外を渡していたら追えない
+        if isinstance(node, _ast.Call) and isinstance(node.func, _ast.Name) \
+                and node.func.id in ('map', 'filter') and node.args:
+            first = node.args[0]
+            builtin = isinstance(first, _ast.Constant) or (
+                isinstance(first, _ast.Name) and first.id in dir(_builtins) and first.id not in rebound)
+            if not builtin:
+                return True
         if isinstance(node, (_ast.Await, _ast.AsyncFunctionDef)):
             return True
         if isinstance(node, _ast.Lambda) and any(

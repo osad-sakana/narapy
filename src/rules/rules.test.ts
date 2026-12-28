@@ -191,7 +191,8 @@ describe('正常に動くコードは確実なエラーにしない', () => {
     'a = [1]\nb = [0]\nbig = max(a, b)\nbig += [5]\nprint(a[1])',
     'g = globals()\nn = 0\ng["n"] = 5\n10 / n',
     'def f(x):\n    global n\n    n += 1\n    return x\nm = map(f, [1, 2])\nn = 0\nprint(*m)\n10 / n',
-    'log = []\nm = map(lambda x: log.append(x), [1, 2])\nn = len(log)\nsum(1 for _ in [0])\nlist(m)\nprint(log[1])',
+    'm = map(lambda x: log.append(x), [1, 2])\nlog = [0]\nprint(*m)\nprint(log[1])',
+    'class A:\n    def __init__(self, x):\n        log.append(x)\nm = map(A, [1, 2])\nlog = [0]\nprint(*m)\nprint(log[1])',
     'def get(self):\n    global n\n    n = 2\nclass A:\n    v = property(get)\na = A()\nn = 0\na.v\n10 / n',
   ])('%s', source => {
     expect(errors(source)).toEqual([])

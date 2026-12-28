@@ -193,10 +193,16 @@ describe('正常に動くコードは確実なエラーにしない', () => {
     'def f(x):\n    global n\n    n += 1\n    return x\nm = map(f, [1, 2])\nn = 0\nprint(*m)\n10 / n',
     'm = map(lambda x: log.append(x), [1, 2])\nlog = [0]\nprint(*m)\nprint(log[1])',
     'class A:\n    def __init__(self, x):\n        log.append(x)\nm = map(A, [1, 2])\nlog = [0]\nprint(*m)\nprint(log[1])',
+    'from collections import defaultdict\nclass A:\n    def __init__(self, *x):\n        log.append(1)\nd = defaultdict(A)\nlog = [0]\nd["k"]\nprint(log[1])',
+    'class A:\n    def go(self, x):\n        log.append(x)\nm = map(getattr(A(), "go"), [1])\nlog = [0]\nprint(*m)\nprint(log[1])',
     'def get(self):\n    global n\n    n = 2\nclass A:\n    v = property(get)\na = A()\nn = 0\na.v\n10 / n',
   ])('%s', source => {
     expect(errors(source)).toEqual([])
     expect(() => py.runPython(source, { globals: py.toPy({}) })).not.toThrow()
+  })
+
+  it('map に安全な lambda を渡しても、検査は続く', () => {
+    expect(errors('a = list(map(lambda x: x * 2, [1]))\nprint(1 / 0)')).toEqual(['zero_division'])
   })
 
   it('list への += に呼び出しがあっても、検査は続く', () => {

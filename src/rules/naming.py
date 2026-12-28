@@ -124,13 +124,27 @@ def _narapy_nm_check_case(ctx):
         elif _narapy_nm_needs_snake(name) and name not in ctx.imported:
             seen.add(name)
             ctx.add(node, 'snake_case', name=name, suggestion=_narapy_nm_free(ctx, _narapy_nm_snake(name)))
+    for node in _ast.walk(ctx.tree):
+        # self.myScore のような属性
+        if isinstance(node, _ast.Attribute) and isinstance(node.ctx, _ast.Store) \
+                and isinstance(node.value, _ast.Name) and node.value.id == 'self' \
+                and node.attr not in seen and _narapy_nm_needs_snake(node.attr.strip('_')):
+            method = ctx.scope_of.get(id(node))
+            while method is not None and not isinstance(method, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                method = ctx.scope_of.get(id(method))
+            if not _narapy_nm_overridable(ctx.scope_of.get(id(method))):
+                seen.add(node.attr)
+                ctx.add(node, 'snake_case', name=node.attr, suggestion=_narapy_nm_snake(node.attr))
 
 
 def _narapy_nm_check_shadow(ctx):
     seen = set()
-    for node, name, _kind, scope in _narapy_nm_definitions(ctx):
+    for node, name, kind, scope in _narapy_nm_definitions(ctx):
+        # クラス名や大文字を含む名前は、書き方の規則で指摘する（直し方の案が 2 つにならないように）
+        renamed_by_case = name[:1].islower() if kind == 'class' else _narapy_nm_needs_snake(name)
         # クラスの中のメソッドや属性は、組み込みを隠さない
-        if name in _NARAPY_NM_BUILTINS and name not in seen and not isinstance(scope, _ast.ClassDef):
+        if name in _NARAPY_NM_BUILTINS and name not in seen and not renamed_by_case \
+                and not isinstance(scope, _ast.ClassDef):
             seen.add(name)
             ctx.add(node, 'shadow_builtin', name=name, suggestion=_narapy_nm_free(ctx, f'my_{name}'))
 
@@ -199,9 +213,15 @@ def _narapy_nm_check_bool(ctx):
         seen.add(name)
         # isAlive は snake_case にすれば足りるので、直したあとの名前で接頭辞を調べる
         snake = _narapy_nm_snake(bare)
-        if not snake.startswith(_NARAPY_NM_BOOL_PREFIXES):
+        if _re.match(r'(not|no|cannot|was|are|did)_', snake):
+            # is_ を足すと不自然な名前になるので、案は出さない
+            ctx.add(node, 'bool_name', name=name, target=target, suggestion='')
+        elif not snake.startswith(_NARAPY_NM_BOOL_PREFIXES):
             suggestion = f'IS_{bare}' if bare == bare.upper() else f'is_{snake}'
             suggestion = name[:len(name) - len(bare)] + suggestion
             ctx.add(node, 'bool_name', name=name, target=target, suggestion=_narapy_nm_free(ctx, suggestion))
         elif _re.match(r'(is|has|can|should)_not_', snake):
-            ctx.add(node, 'negative_bool', severity='warning', name=name)
+            positive = snake.replace('_not_', '_', 1)
+            positive = positive.upper() if bare == bare.upper() else positive
+            ctx.add(node, 'negative_bool', severity='warning', name=name,
+                    suggestion=name[:len(name) - len(bare)] + positive)

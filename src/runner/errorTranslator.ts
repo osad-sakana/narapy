@@ -45,6 +45,11 @@ interface Rule {
 const RULES: Record<string, Rule[]> = {
   TypeError: [
     {
+      pattern: /'([<>]=?)' not supported between instances of '(\w+)' and '(\w+)'/,
+      description: (m: RegExpMatchArray) => `${m[2]} と ${m[3]} は、「${m[1]}」で比べられません。`,
+      hint: () => `「int(...)」などで型をそろえてください。input() の結果は文字列です。`,
+    },
+    {
       pattern: /can only concatenate str \(not "(\w+)"\) to str/,
       description: (t) => `文字列に ${jpType(t)} を「+」でつなごうとしました。`,
       hint: (t) => `${jpType(t)} を str() で文字列に変換してください。\n例: "点数: " + str(score)`,
@@ -122,7 +127,7 @@ const RULES: Record<string, Rule[]> = {
 
   ZeroDivisionError: [
     {
-      pattern: /division by zero|integer division or modulo by zero/,
+      pattern: /division by zero|modulo by zero/,
       description: () => `0 で割り算しようとしました。`,
       hint: () => `割る数が 0 になっていないか確認してください。`,
     },

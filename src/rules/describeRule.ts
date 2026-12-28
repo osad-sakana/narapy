@@ -85,7 +85,9 @@ const RULES: Record<string, (p: Params) => Described> = {
   star_import: p => ({
     description: '「import *」は、使わないようにするべきです。',
     reason: 'どの名前がどこから来たのか分からなくなり、知らないうちに上書きされます。',
-    hint: `「import ${p.module}」か「from ${p.module} import 名前」と書いてください。`,
+    hint: p.module.startsWith('.')
+      ? `「from ${p.module} import 名前」と書いてください。`
+      : `「import ${p.module}」か「from ${p.module} import 名前」と書いてください。`,
   }),
   bool_name: p => ({
     description: p.target === 'function'
@@ -97,7 +99,7 @@ const RULES: Record<string, (p: Params) => Described> = {
   negative_bool: p => ({
     description: `「${p.name}」は、否定の形でない名前にしたほうがいいです。`,
     reason: '「not」を付けて使うと二重の否定になり、読み違えます。',
-    hint: `「${p.name.replace('_not_', '_')}」のように、肯定の形にしてください。`,
+    hint: `「${p.suggestion}」のように、肯定の形にしてください。`,
   }),
   multi_statement: () => ({
     description: '1 行には、文を 1 つだけ書いたほうがいいです。',

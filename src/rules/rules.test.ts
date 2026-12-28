@@ -208,6 +208,53 @@ describe('正常に動くコードは確実なエラーにしない', () => {
     expect(errors('a = list(map(lambda x: x * 2, [1]))\nprint(1 / 0)')).toEqual(['zero_division'])
   })
 
+  it.each([
+    ['type_compare', 'age = input()\nif age >= 20:\n    pass'],
+    ['type_compare', 'age = input()\nwhile age < 3:\n    pass'],
+    ['zero_division', 'if 1 / 0:\n    pass'],
+    ['not_iterable', 'for i in 10:\n    pass'],
+    ['range_type', 'for i in range(input()):\n    pass'],
+    ['index', 'a = []\na[0] = 1'],
+    ['index', 'a = []\na[5] += 1'],
+    ['index', 'a = [1]\ndel a[5]'],
+    ['key', 'd = {}\nd["x"] += 1'],
+    ['key', 'd = {}\ndel d["x"]'],
+    ['unbound', 'count = 0\ndef f():\n    count = count + 1\nf()'],
+    ['unbound', 'def f():\n    print(x)\n    x = 1\nf()'],
+    ['unbound', 'count = 0\ndef f():\n    global other\n    count += 1\nf()'],
+  ])('%s を見つける: %s', (code, source) => {
+    expect(errors(source)).toEqual([code])
+  })
+
+  it.each([
+    'd = {}\nd["x"] = 1',
+    'a = [0]\na[0] += 1\ndel a[0]',
+    'x = 1\ndef f():\n    print(x)\nf()',
+    'def f():\n    x = 1\n    print([x for x in range(2)], (lambda: y))\n    y = 2\nf()',
+    'def f(a):\n    b = a or c\n    c = 1\nf(1)',
+  ])('正しいコードは出さない: %s', source => {
+    expect(errors(source)).toEqual([])
+    expect(() => py.runPython(source, { globals: py.toPy({}) })).not.toThrow()
+  })
+
+  it.each([
+    ['snake_case', 'class A:\n    def __init__(self):\n        self.myScore = 1'],
+    ['private_access', 'class E:\n    def __init__(self):\n        self._hp = 1\nclass P:\n    def attack(self, enemy):\n        enemy._hp = 0'],
+    ['private_access', 'class P:\n    pass\nplayer = P()\nprint(player.__hp)'],
+    ['const_mutate', 'GRID = [[0]]\nGRID[0][0] = 5'],
+    ['assign_none', 'class A:\n    def add(self):\n        self.items = self.items.append(1)'],
+  ])('%s の見逃しを直す', (code, source) => {
+    expect(rules(source)).toContain(code)
+  })
+
+  it('直し方は、今と違う名前だけを出す', () => {
+    const hint = (source: string, code: string) => check(source).find(d => d.code === code)?.params?.suggestion
+    expect(hint('IS_NOT_ALIVE = True', 'negative_bool')).toBe('IS_ALIVE')
+    expect(hint('not_ready = True', 'bool_name')).toBe('')
+    expect(rules('class list:\n    pass')).toEqual(['pascal_case'])
+    expect(rules('ValueError = 1')).toEqual(['snake_case'])
+  })
+
   it('list への += に呼び出しがあっても、検査は続く', () => {
     expect(errors('a = []\na += list(range(3))\nprint(1 / 0)')).toEqual(['zero_division'])
   })

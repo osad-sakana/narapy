@@ -19,6 +19,7 @@ export const RUNTIME_SAMPLES: readonly (readonly [errorType: string, message: st
   ['NameError', "name 'pritn' is not defined. Did you mean: 'print'?"],
   ['NameError', "name 'score' is not defined"],
   ['ZeroDivisionError', 'division by zero'],
+  ['TypeError', "'>=' not supported between instances of 'str' and 'int'"],
   ['IndexError', 'list index out of range'],
   ['IndexError', 'string index out of range'],
   ['IndexError', 'tuple index out of range'],
@@ -95,7 +96,7 @@ export const RULE_SAMPLES: readonly (readonly [code: string, severity: 'error' |
   ['bare_except', 'error', {}],
   ['star_import', 'error', { module: 'math' }],
   ['bool_name', 'error', { name: 'alive', suggestion: 'is_alive', target: 'variable' }],
-  ['negative_bool', 'warning', { name: 'is_not_alive' }],
+  ['negative_bool', 'warning', { name: 'is_not_alive', suggestion: 'is_alive' }],
   ['multi_statement', 'warning', {}],
 ]
 
@@ -109,4 +110,6 @@ export const CERTAIN_SAMPLES: readonly (readonly [code: string, errorType: strin
   ['attribute', 'AttributeError', { type: 'str', attr: 'append' }],
   ['not_callable', 'TypeError', { name: 'n', type: 'int' }],
   ['unbound', 'UnboundLocalError', { name: 'count' }],
+  ['not_iterable', 'TypeError', { type: 'int' }],
+  ['range_type', 'TypeError', { type: 'str' }],
 ]

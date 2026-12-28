@@ -130,15 +130,21 @@ def _narapy_rl_check_const_mutation(ctx):
             kind = ctx.types[mutator[0]]
             if mutator[1] in _NARAPY_TY_MUTATORS[kind] or mutator[1] in ('pop', 'popitem', 'setdefault'):
                 ctx.add(node, 'const_mutate', name=mutator[0])
-        elif isinstance(node, _ast.Subscript) and isinstance(node.ctx, (_ast.Store, _ast.Del)) \
-                and is_constant(node.value):
-            ctx.add(node, 'const_mutate', name=node.value.id)
+        elif isinstance(node, _ast.Subscript) and isinstance(node.ctx, (_ast.Store, _ast.Del)):
+            # GRID[0][1] = 5 も GRID の中身の変更
+            root = node.value
+            while isinstance(root, _ast.Subscript):
+                root = root.value
+            if is_constant(root):
+                ctx.add(node, 'const_mutate', name=root.id)
 
 
 def _narapy_rl_members(cls):
     names = {s.name for s in cls.body if isinstance(s, _NARAPY_RL_SCOPES)}
     for node in _ast.walk(cls):
-        if isinstance(node, _ast.Attribute) and isinstance(node.ctx, _ast.Store):
+        # enemy._hp = 0 のような、ほかのオブジェクトへの代入は自分のメンバではない
+        if isinstance(node, _ast.Attribute) and isinstance(node.ctx, _ast.Store) \
+                and isinstance(node.value, _ast.Name) and node.value.id in ('self', 'cls', cls.name):
             names.add(node.attr)
         elif isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Store):
             names.add(node.id)
@@ -174,9 +180,9 @@ def _narapy_rl_check_private(ctx):
     for node in _ast.walk(ctx.tree):
         if isinstance(node, _ast.ImportFrom):
             for alias in node.names:
-                if alias.name.startswith('_') and not alias.name.startswith('__'):
+                if alias.name.startswith('_') and not (alias.name.startswith('__') and alias.name.endswith('__')):
                     ctx.add(alias, 'private_import', name=alias.name, module=node.module or '.')
-        if not isinstance(node, _ast.Attribute) or not node.attr.startswith('_') or node.attr.startswith('__') \
+        if not isinstance(node, _ast.Attribute) or not node.attr.startswith('_') or (node.attr.startswith('__') and node.attr.endswith('__')) \
                 or node.attr in _NARAPY_RL_NAMEDTUPLE or id(node) in allowed:
             continue
         owner = node.value
@@ -245,6 +251,18 @@ def _narapy_rl_is_mutable_display(node):
     return isinstance(node, _ast.Call) and isinstance(node.func, _ast.Name) and node.func.id in ('list', 'dict', 'set')
 
 
+def _narapy_rl_check_attribute_none(ctx, node):
+    # self.items = self.items.append(1)
+    value, targets = node.value, node.targets if isinstance(node, _ast.Assign) else [node.target]
+    if not (isinstance(value, _ast.Call) and isinstance(value.func, _ast.Attribute)
+            and value.func.attr in ('append', 'extend', 'insert', 'sort', 'reverse')
+            and isinstance(value.func.value, _ast.Attribute)):
+        return
+    owner = _ast.unparse(value.func.value)
+    if any(isinstance(t, _ast.Attribute) and _ast.unparse(t) == owner for t in targets):
+        ctx.add(value, 'assign_none', name=owner, method=value.func.attr)
+
+
 def _narapy_rl_check_statements(ctx):
     for node in _ast.walk(ctx.tree):
         if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.Lambda)):
@@ -257,6 +275,7 @@ def _narapy_rl_check_statements(ctx):
             mutator = _narapy_ty_mutator_of(node.value)
             if mutator and mutator[1] in _NARAPY_TY_MUTATORS.get(ctx.types.get(mutator[0]), ()):
                 ctx.add(node.value, 'assign_none', name=mutator[0], method=mutator[1])
+            _narapy_rl_check_attribute_none(ctx, node)
         elif isinstance(node, _ast.ImportFrom) and any(a.name == '*' for a in node.names):
             ctx.add(node, 'star_import', module=node.module or '.')
         elif isinstance(node, _ast.ExceptHandler) and node.type is None:

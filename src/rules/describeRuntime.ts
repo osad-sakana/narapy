@@ -44,6 +44,16 @@ const ERRORS: Record<string, (p: Params) => Described> = {
     reason: '「()」で呼び出せるのは、関数やクラスだけです。',
     hint: '「()」を外すか、関数と違う名前を変数に使ってください。',
   }),
+  not_iterable: p => ({
+    description: `${p.type} の値は、for で繰り返せません。`,
+    reason: 'for で繰り返せるのは、list や文字列、range() などです。',
+    hint: '回数を決めて繰り返すなら「range(回数)」と書いてください。',
+  }),
+  range_type: p => ({
+    description: `range() には、${p.type} を渡せません。`,
+    reason: 'range() に渡せるのは整数だけです。input() の結果は文字列です。',
+    hint: '「int(...)」で整数にしてから渡してください。',
+  }),
   unbound: p => ({
     description: `「${p.name}」は、この関数の中で代入する前に使われています。`,
     reason: '関数の中で代入する名前は、その関数だけの新しい変数になります。',
@@ -54,6 +64,5 @@ const ERRORS: Record<string, (p: Params) => Described> = {
 export function describeRuntime(d: Diagnostic): Described {
   const build = ERRORS[d.code ?? '']
   if (!build) return { description: '実行するとエラーになります。' }
-  const described = build(d.params ?? {})
-  return described
+  return build(d.params ?? {})
 }

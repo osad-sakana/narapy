@@ -121,6 +121,18 @@ def _narapy_ce_binding_counts(tree):
     return counts
 
 
+def _narapy_ce_own_nodes(body):
+    # その関数の名前として扱う節だけ（内側の def・lambda・内包表記は別の範囲）
+    stack = list(reversed(body))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef, _ast.Lambda,
+                             _ast.ListComp, _ast.SetComp, _ast.DictComp, _ast.GeneratorExp)):
+            continue
+        yield node
+        stack.extend(reversed(list(_ast.iter_child_nodes(node))))
+
+
 class _NarapyCeRun:
     def __init__(self, tree):
         if _narapy_ce_untrackable(tree):
@@ -321,6 +333,10 @@ class _NarapyCeRun:
                     (int if name == 'int' else float)(arg.value)
                 except ValueError:
                     _narapy_ce_fail(node, 'conversion', 'ValueError', func=name, value=repr(arg.value))
+        if name == 'range' and not node.keywords:
+            for arg in args:
+                if arg is not None and arg.type in ('str', 'float', 'NoneType', 'list', 'dict', 'tuple', 'set'):
+                    _narapy_ce_fail(node, 'range_type', 'TypeError', type=arg.type)
         if name == 'len' and len(args) == 1 and args[0] is not None and args[0].known \
                 and args[0].type in ('list', 'tuple', 'str', 'dict'):
             return _narapy_ce_known(len(args[0].value))
@@ -352,16 +368,25 @@ class _NarapyCeRun:
         # ジェネレータは呼んだだけでは中が実行されない
         if any(isinstance(n, (_ast.Yield, _ast.YieldFrom)) for n in _ast.walk(func)):
             return
+        local = {n.id for n in _narapy_ce_own_nodes(func.body)
+                 if isinstance(n, _ast.Name) and isinstance(n.ctx, (_ast.Store, _ast.Del))} - declared
         for statement in func.body:
-            if isinstance(statement, _ast.AugAssign) and isinstance(statement.target, _ast.Name):
-                name = statement.target.id
-                if name not in bound and name not in declared:
-                    _narapy_ce_fail(statement, 'unbound', 'UnboundLocalError', name=name)
+            if isinstance(statement, (_ast.Global, _ast.Nonlocal, _ast.Pass)):
+                continue
             if not isinstance(statement, (_ast.Assign, _ast.AugAssign, _ast.Expr)):
                 return
-            if any(_narapy_ce_is_exit(n) or (self.risky and isinstance(n, _ast.Call)) for n in _ast.walk(statement)):
+            nodes = list(_narapy_ce_own_nodes([statement]))
+            # 途中で終わる・一部が実行されないことがある文は調べない
+            if any(_narapy_ce_is_exit(n) or (self.risky and isinstance(n, _ast.Call))
+                   or isinstance(n, (_ast.BoolOp, _ast.IfExp, _ast.NamedExpr)) for n in nodes):
                 return
-            bound |= {n.id for n in _ast.walk(statement) if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Store)}
+            reads = [n for n in nodes if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Load)]
+            if isinstance(statement, _ast.AugAssign) and isinstance(statement.target, _ast.Name):
+                reads.insert(0, statement.target)
+            for read in reads:
+                if read.id in local and read.id not in bound:
+                    _narapy_ce_fail(statement, 'unbound', 'UnboundLocalError', name=read.id)
+            bound |= {n.id for n in nodes if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Store)}
 
     # --- 文 ---
     def forget_escaping(self, statement):
@@ -393,6 +418,8 @@ class _NarapyCeRun:
             else:
                 self.env[target.id] = value
             return
+        if isinstance(target, _ast.Subscript):
+            self.check_store(target)
         # 添字や属性への代入は、ほかの値を書き換えうる
         if isinstance(target, (_ast.Subscript, _ast.Attribute)):
             self.forget_all()
@@ -400,6 +427,22 @@ class _NarapyCeRun:
         for node in _ast.walk(target):
             if isinstance(node, _ast.Name):
                 self.env.pop(node.id, None)
+
+    def check_store(self, target):
+        # list の範囲外への代入はエラー。dict への代入はキーが増えるだけなので調べない
+        if isinstance(target.value, _ast.Name) and isinstance(target.slice, (_ast.Constant, _ast.Name)):
+            current = self.env.get(target.value.id)
+            if current is not None and current.type == 'list':
+                self.eval_Subscript(target)
+
+    def check_head(self, node):
+        # if / while の条件と for の繰り返す値は、必ず 1 回は評価される
+        if isinstance(node, (_ast.If, _ast.While)):
+            self.eval(node.test)
+        elif isinstance(node, _ast.For):
+            value = self.eval(node.iter)
+            if value is not None and value.type in ('int', 'float', 'bool', 'NoneType'):
+                _narapy_ce_fail(node.iter, 'not_iterable', 'TypeError', type=value.type)
 
     def statement(self, node):
         if isinstance(node, _ast.Expr):
@@ -428,6 +471,8 @@ class _NarapyCeRun:
                 # list への += は中身が変わるので値を忘れる
                 self.assign(node.target, None if value is not None and value.type in _NARAPY_CE_MUTABLE else value)
             else:
+                if isinstance(node.target, _ast.Subscript) and not isinstance(node.target.slice, _ast.Slice):
+                    self.eval_Subscript(node.target)
                 self.eval(node.value)
                 self.forget_all()
         elif isinstance(node, (_ast.FunctionDef, _ast.ClassDef, _ast.AsyncFunctionDef)):
@@ -445,7 +490,14 @@ class _NarapyCeRun:
                 self.functions.pop(node.name, None)
         elif isinstance(node, (_ast.Import, _ast.ImportFrom)):
             self.forget_all()
+        elif isinstance(node, _ast.Delete):
+            for target in node.targets:
+                if isinstance(target, _ast.Subscript) and not isinstance(target.slice, _ast.Slice):
+                    self.eval_Subscript(target)
+                self.skip([target])
+                self.forget_all()
         elif not isinstance(node, (_ast.Pass, _ast.Global)):
+            self.check_head(node)
             # if / for / while / try などは中を調べない。後ろが実行されると言えなければ打ち切る
             if _narapy_ce_may_not_continue(node):
                 raise _NarapyCeStop()

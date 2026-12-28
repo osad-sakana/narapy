@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildCatalog, searchCatalog } from './catalog'
+import { buildCatalog, CATEGORIES, searchCatalog } from './catalog'
 import { CERTAIN_SAMPLES, RULE_SAMPLES, RUNTIME_SAMPLES } from './samples'
 
 const source = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf-8')
@@ -28,6 +28,13 @@ describe('メッセージ一覧', () => {
     expect(entries.filter(e => !e.title || e.title.includes('まだ日本語で説明できません'))).toEqual([])
     expect(entries.filter(e => e.category === '実行時エラー')).toHaveLength(RUNTIME_SAMPLES.length + 1)
     expect(searchCatalog(entries, '予約語 class', '実行時エラー').length).toBeGreaterThan(0)
+  })
+
+  it('Python のエラー、警告、Narapy 規則の順に分類ごとに並べる', () => {
+    const order = buildCatalog().map(e => CATEGORIES.indexOf(e.category))
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(CATEGORIES.indexOf('警告')).toBeGreaterThan(CATEGORIES.indexOf('実行時エラー'))
+    expect(CATEGORIES.indexOf('Narapy規則違反')).toBeGreaterThan(CATEGORIES.indexOf('警告'))
   })
 
   it('語と分類で絞り込む', () => {

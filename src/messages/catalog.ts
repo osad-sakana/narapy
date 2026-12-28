@@ -5,8 +5,9 @@ import { translatePythonError } from '../runner/errorTranslator'
 import type { ProblemItem } from '../problems/problemView'
 import { CERTAIN_SAMPLES, RULE_SAMPLES, RUNTIME_SAMPLES } from './samples'
 
+// 一覧はこの順に並べる（Python のエラー → 警告 → Narapy 規則）
 export const CATEGORIES = [
-  'Narapy規則違反', 'Narapy規則提案', '実行前に分かるエラー', '入力中の診断', '警告', '実行時エラー',
+  '実行前に分かるエラー', '入力中の診断', '実行時エラー', '警告', 'Narapy規則違反', 'Narapy規則提案',
 ] as const
 
 export type Category = (typeof CATEGORIES)[number]
@@ -22,6 +23,7 @@ export interface CatalogEntry {
 }
 
 const AT = { line: 1, col: 1, endLine: 1, endCol: 2 }
+const MISPLACED_PLACES = ['in_method', 'outside_class', 'in_function'] as const
 
 function fromItem(category: Category, item: ProblemItem): CatalogEntry {
   const tone = item.isRule && item.severity === 'warning' ? 'info' : item.severity
@@ -49,6 +51,10 @@ function typingEntries(): CatalogEntry[] {
     { ...AT, kind: 'undefined_name', severity: 'error', name: 'pritn', suggestion: 'print' },
     { ...AT, kind: 'call_arguments', severity: 'error', name: 'greet', problem: 'missing', missing: ['name'] },
     { ...AT, kind: 'call_arguments', severity: 'error', name: 'greet', problem: 'too_many', expected: 0, given: 1 },
+    ...MISPLACED_PLACES.map(place => ({
+      ...AT, kind: 'misplaced_def' as const, severity: 'error' as const, place,
+      name: 'bark', className: 'Dog', parentName: 'run', parentLine: 1, useLine: 5, expectedIndent: 4,
+    })),
   ])
 }
 
@@ -75,7 +81,7 @@ function runtimeEntries(): CatalogEntry[] {
 }
 
 export function buildCatalog(): CatalogEntry[] {
-  return [...ruleEntries(), ...certainEntries(), ...typingEntries(), ...warningEntries(), ...runtimeEntries()]
+  return [...certainEntries(), ...typingEntries(), ...runtimeEntries(), ...warningEntries(), ...ruleEntries()]
 }
 
 // 空白で区切った語をすべて含むものを返す（大文字・小文字は区別しない）。category が null なら全分類

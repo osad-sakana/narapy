@@ -18,15 +18,22 @@ function helpRow(tag: string, text: string): HTMLElement {
 function card(entry: CatalogEntry): HTMLElement {
   const li = el('li', `problem ${entry.tone}`)
   const head = el('div', 'problem-head')
-  head.append(
-    el('span', 'problem-code', entry.badge),
-    el('strong', 'problem-title', entry.title),
-    el('span', 'problem-where', entry.category),
-  )
+  head.append(el('span', 'problem-code', entry.badge), el('strong', 'problem-title', entry.title))
   li.append(head)
   if (entry.reason) li.append(helpRow('原因', entry.reason))
   if (entry.hint) li.append(helpRow('直し方', entry.hint))
   return li
+}
+
+// 分類ごとに見出しを付ける。該当のない分類は出さない
+function section(category: Category, entries: readonly CatalogEntry[]): HTMLElement[] {
+  const own = entries.filter(entry => entry.category === category)
+  if (own.length === 0) return []
+  const list = el('ul', 'grid gap-3')
+  list.append(...own.map(card))
+  const block = el('section', 'space-y-3')
+  block.append(el('h2', 'text-sm font-bold pt-2', `${category}（${own.length} 件）`), list)
+  return [block]
 }
 
 function init(): void {
@@ -42,7 +49,7 @@ function init(): void {
     const category = CATEGORIES.includes(select.value as Category) ? (select.value as Category) : null
     const found = searchCatalog(entries, input.value, category)
     count.textContent = found.length === 0 ? '当てはまるメッセージはありません' : `${found.length} 件`
-    list.replaceChildren(...found.map(card))
+    list.replaceChildren(...CATEGORIES.flatMap(name => section(name, found)))
   }
   input.addEventListener('input', render)
   select.addEventListener('change', render)

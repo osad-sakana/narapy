@@ -26,10 +26,6 @@
     </header>
 
     <main class="w-full max-w-3xl mx-auto p-3 lg:p-6 space-y-4">
-      <p class="text-sm text-muted leading-relaxed">
-        エディタや実行ログに出るエラー・警告・Narapy 規則の一覧です。名前や値は例です。
-        色は、赤が実行できない（または実行が止まる）もの、黄が実行できるけれど問題があるもの、青が提案です。
-      </p>
       <div class="flex flex-wrap gap-2">
         <input
           id="messageSearch"
@@ -47,7 +43,7 @@
         </select>
       </div>
       <p id="messageCount" role="status" class="text-xs text-muted"></p>
-      <ul id="messageList" class="grid gap-3"></ul>
+      <div id="messageList" class="space-y-6"></div>
     </main>
 
     <script type="module" src="/src/messages/index.ts"></script>

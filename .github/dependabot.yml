@@ -3,13 +3,17 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 3
-    # 設計が Pyodide v0.27（pygame-ce 2.4.1 同梱・Worker/CDN構成）前提のため、
-    # メジャー更新は自動提案させない。
+    # 設計が Pyodide v0.27（pygame-ce 2.4.1 同梱・Worker/CDN構成、CDN はハッシュ固定）前提のため、
+    # パッケージだけ上がらないように pyodide はすべての更新を自動提案させない。
+    # monaco-editor は 0.x のマイナー更新が大きな変更になるので、パッチだけ受け取る。
     ignore:
       - dependency-name: pyodide
-        update-types: ['version-update:semver-major']
+        update-types:
+          ['version-update:semver-major', 'version-update:semver-minor', 'version-update:semver-patch']
+      - dependency-name: monaco-editor
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
     # 更新PRを1本にまとめ、CI・レビューの手間を減らす。
     groups:
       npm-minor-patch:

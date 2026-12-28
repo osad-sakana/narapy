@@ -39,9 +39,9 @@ describe('追加の違反: 指摘する', () => {
   it('直し方に使う値を返す', () => {
     const params = (source: string, code: string) => found(source).find(d => d.code === code)?.params
     expect(params('def is_big(n):\n    if n > 1:\n        return False\n    return True', 'return_bool'))
-      .toEqual({ suggestion: 'not n > 1' })
+      .toEqual({ suggestion: 'not n > 1', negated: 'yes' })
     expect(params('def is_big(n):\n    if n == None:\n        return True\n    return False', 'return_bool'))
-      .toEqual({ suggestion: '' })
+      .toEqual({ suggestion: '', negated: '' })
     expect(params('def f():\n    pass\ndef f():\n    pass', 'duplicate_function')).toEqual({ name: 'f', line: '1' })
   })
 })
@@ -77,7 +77,21 @@ describe('追加の違反: 出さない', () => {
     ['クラス本体で宣言', 'class A:\n    score: int\n    def __init__(self):\n        pass\n    def add(self):\n        self.score = 1'],
     ['self を渡す', 'class A:\n    def __init__(self, game):\n        game.add(self)\n    def go(self):\n        self.score = 1'],
     ['継承', 'class B(Base):\n    def __init__(self):\n        pass\n    def go(self):\n        self.score = 1'],
+    ['関数の中でループの後に使う', 'def find(t):\n    names = ["a"]\n    for i in range(len(names)):\n        if names[i] == t:\n            break\n    return i'],
+    ['setter が作る属性', 'class P:\n    def __init__(self, hp):\n        self.hp = hp\n    @property\n    def hp(self):\n        return self._hp\n    @hp.setter\n    def hp(self, v):\n        self._hp = v\n    def damage(self, n):\n        self._hp -= n'],
+    ['None を許す型ヒント', 'def f(x: int) -> int | None:\n    if x > 0:\n        return x'],
+    ['__exit__', 'class A:\n    def __exit__(self, t, v, tb):\n        if t is ValueError:\n            return True'],
+    ['キーのコールバック', 'def on_key(event):\n    if event.char == "a":\n        return "break"\nroot.bind("<Key>", on_key)'],
+    ['先に終了する', 'import sys\ndef f(n):\n    if n < 0:\n        sys.exit()\n    if n >= 0:\n        return n'],
+    ['lambda から間接に呼ぶ', 'count = 0\ndef update():\n    global count\n    count += 1\ndef click(n):\n    update()\nbutton(command=lambda: click(1))'],
+    ['__enter__ で作る', 'class A:\n    def __init__(self):\n        pass\n    def __enter__(self):\n        self.value = 1\n    def go(self):\n        self.value = 2'],
   ])('%s', (_label, source) => {
     expect(errors(source)).toEqual([])
+  })
+
+  it('ほかのファイルが読むファイルの global は出さない', () => {
+    const files = { 'main.py': 'import game\nonkey(game.move, "Up")' }
+    const source = 'score = 0\ndef move():\n    global score\n    score += 1'
+    expect(checkSource(py, source, true, 'game.py', files).filter(d => d.severity === 'error')).toEqual([])
   })
 })

@@ -118,7 +118,7 @@ const RULES: Record<string, (p: Params) => Described> = {
   loop_mutation: p => ({
     description: `for で回している「${p.name}」は、中で要素を足したり消したりしないようにするべきです。`,
     reason: '要素の位置がずれて、飛ばされたり、ループが終わらなくなったりします。',
-    hint: `コピーの「${p.name}[:]」を回すか、結果を新しい list に入れてください。`,
+    hint: loopMutationHint(p),
   }),
   missing_return: p => ({
     description: `関数「${p.name}」は、どの場合も return で値を返すようにするべきです。`,
@@ -138,7 +138,7 @@ const RULES: Record<string, (p: Params) => Described> = {
   return_bool: p => ({
     description: 'True / False を返すだけの「if」は、書かないようにするべきです。',
     reason: '条件の式は、それ自体が True か False になります。',
-    hint: p.suggestion ? `「return ${p.suggestion}」と書いてください。` : '条件の式を、そのまま return してください。',
+    hint: returnBoolHint(p),
   }),
   attribute_outside_init: p => ({
     description: `属性「${p.name}」は、「__init__」で作るべきです。`,
@@ -153,7 +153,9 @@ const RULES: Record<string, (p: Params) => Described> = {
   unused_variable: p => ({
     description: `使っていない変数「${p.name}」は、消したほうがいいです。`,
     reason: '入れた値をどこでも使っていません。名前の書き間違いかもしれません。',
-    hint: 'いらなければ、この代入を消してください。',
+    hint: p.call
+      ? `右側の処理が必要なら、「${p.name} =」だけを消してください。`
+      : 'いらなければ、この代入を消してください。',
   }),
   string_concat: () => ({
     description: '文字列に値を入れるときは、f-string を使ったほうがいいです。',
@@ -196,6 +198,19 @@ function typeHintDescription(p: Params): string {
   if (p.where === 'return') return `「${p.name}」は、型ヒントのとおり ${p.expected} を返すようにするべきです。`
   if (p.where === 'element') return `「${p.name}」の要素には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
   return `「${p.name}」には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
+}
+
+function loopMutationHint(p: Params): string {
+  // 足した要素も回したいとき（探索など）は、コピーを回すと途中で終わる
+  if (['append', 'extend', 'insert', '+='].includes(p.method)) {
+    return `足した要素も処理するなら「while ${p.name}:」の中で「${p.name}.pop(0)」で取り出し、そうでなければ新しい list に足してください。`
+  }
+  return `コピーの「${p.name}[:]」を回すか、残す要素を新しい list に入れてください。`
+}
+
+function returnBoolHint(p: Params): string {
+  if (p.suggestion) return `「return ${p.suggestion}」と書いてください。`
+  return p.negated ? '条件の式に not を付けて、return してください。' : '条件の式を、そのまま return してください。'
 }
 
 function starImportHint(p: Params): string {

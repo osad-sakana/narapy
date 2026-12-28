@@ -1,4 +1,4 @@
-import ast as _ast
+import ast as _ast, re as _re
 
 # 書き方の形に関する Narapy 規則の違反。ctx は rules.py の _NarapyRlContext。
 # 違反は実行を止めるので、確定できる形だけを指摘し、迷うものは見逃す。
@@ -35,30 +35,42 @@ def _narapy_st_check_confusing_name(ctx):
             return
 
 
-def _narapy_st_passes_function(tree):
-    # onkey(move, "Up") のように呼ばずに渡す関数は、引数や戻り値が使えず global が必要になる
+def _narapy_st_passed_names(tree):
+    # onkey(move, "Up") のように、呼ばずに渡している自作の関数の名前
     names = {n.name for n in _ast.walk(tree) if isinstance(n, _NARAPY_ST_FUNCTIONS)}
     called = {id(n.func) for n in _ast.walk(tree) if isinstance(n, _ast.Call)}
+    return {
+        n.id if isinstance(n, _ast.Name) else n.attr for n in _ast.walk(tree)
+        if isinstance(n, (_ast.Name, _ast.Attribute)) and isinstance(n.ctx, _ast.Load) and id(n) not in called
+    } & names
+
+
+def _narapy_st_lambda_calls_own(tree):
+    names = {n.name for n in _ast.walk(tree) if isinstance(n, _NARAPY_ST_FUNCTIONS)}
     return any(
-        isinstance(n, (_ast.Name, _ast.Attribute)) and isinstance(n.ctx, _ast.Load) and id(n) not in called
-        and (n.id if isinstance(n, _ast.Name) else n.attr) in names
-        for n in _ast.walk(tree)
-    )
+        isinstance(n, _ast.Call) and (getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)) in names
+        for outer in _ast.walk(tree) if isinstance(outer, _ast.Lambda) for n in _ast.walk(outer))
+
+
+def _narapy_st_imported_elsewhere(ctx):
+    # ほかのファイルがこのファイルを読むなら、そこでの使われ方は分からない
+    stem = ctx.path.rsplit('/', 1)[-1].removesuffix('.py')
+    pattern = _re.compile(rf'^\s*(?:from|import)\b.*\b{_re.escape(stem)}\b', _re.MULTILINE)
+    return stem == '__init__' or any(
+        name != ctx.path and pattern.search(text) for name, text in ctx.files.items())
 
 
 def _narapy_st_check_global(ctx):
-    if _narapy_st_passes_function(ctx.tree):
+    # コールバックにする関数は引数や戻り値が使えず、global が必要になる。間接の呼び出しは追わない
+    if _narapy_st_passed_names(ctx.tree) or _narapy_st_lambda_calls_own(ctx.tree) \
+            or _narapy_st_imported_elsewhere(ctx):
         return
-    in_lambda = {
-        n.func.id for outer in _ast.walk(ctx.tree) if isinstance(outer, _ast.Lambda)
-        for n in _ast.walk(outer) if isinstance(n, _ast.Call) and isinstance(n.func, _ast.Name)
-    }
     for node in _ast.walk(ctx.tree):
         if not isinstance(node, _ast.Global):
             continue
         func = ctx.scope_of.get(id(node))
         # 定数の代入し直しは、const_reassign が指摘する
-        if not isinstance(func, _NARAPY_ST_FUNCTIONS) or func.decorator_list or func.name in in_lambda \
+        if not isinstance(func, _NARAPY_ST_FUNCTIONS) or func.decorator_list \
                 or all(_narapy_nm_is_upper(n) for n in node.names):
             continue
         ctx.add(node, 'global_statement', name=', '.join(node.names))
@@ -135,16 +147,15 @@ def _narapy_st_check_loop_mutation(ctx):
                 ctx.add(node, 'loop_mutation', name=name, method=method)
 
 
-def _narapy_st_may_leave_earlier(statements):
-    # 前の文で戻ることがあると、条件の組み合わせですべての場合を尽くしているかもしれない
-    return any(
-        isinstance(n, (_ast.Return, _ast.Raise, _ast.While))
-        for s in statements for n in _ast.walk(s))
+def _narapy_st_may_leave_earlier(ctx, statements):
+    # 前の文で戻ったり終了したりすると、条件の組み合わせですべての場合を尽くしているかもしれない
+    return any(isinstance(n, _ast.Return) for s in statements for n in _ast.walk(s)) \
+        or any(_narapy_ht_may_not_return(ctx, s) for s in statements)
 
 
 def _narapy_st_falls(ctx, block, is_elif=False):
     # block の最後まで進んで、return せずに抜けることがあると言い切れるか
-    if _narapy_st_may_leave_earlier(block[:-1]):
+    if _narapy_st_may_leave_earlier(ctx, block[:-1]):
         return False
     last = block[-1]
     if isinstance(last, _ast.If):
@@ -163,10 +174,20 @@ def _narapy_st_falls(ctx, block, is_elif=False):
     return not any(_narapy_ht_may_not_return(ctx, s) for s in block)
 
 
+def _narapy_st_may_return_none(ctx, func, passed):
+    # None を返してよいと分かる関数。呼び方を決めるのがライブラリのものも含む
+    if func.decorator_list or func.name in passed or _narapy_nm_overridable(ctx.scope_of.get(id(func))):
+        return True
+    if func.name.startswith('__') and func.name.endswith('__'):
+        return True
+    expected = None if func.returns is None else _narapy_rl_hint_types(func.returns)
+    return func.returns is not None and (expected is None or 'NoneType' in expected)
+
+
 def _narapy_st_check_missing_return(ctx):
+    passed = _narapy_st_passed_names(ctx.tree)
     for func in _ast.walk(ctx.tree):
-        if not isinstance(func, _NARAPY_ST_FUNCTIONS) or func.decorator_list \
-                or _narapy_nm_overridable(ctx.scope_of.get(id(func))):
+        if not isinstance(func, _NARAPY_ST_FUNCTIONS) or _narapy_st_may_return_none(ctx, func, passed):
             continue
         returns = _narapy_nm_returns(func) or []
         has_value = any(
@@ -250,14 +271,14 @@ def _narapy_st_only_reads_items(loop, index, name):
     return used > 0
 
 
-def _narapy_st_used_outside(ctx, index):
+def _narapy_st_used_outside(ctx, loop, index):
     # ループの後で i を使っているか。i を自分で決める for・内包表記・関数の中は数えない
     own = set()
     for node in _ast.walk(ctx.tree):
         binds = isinstance(node, _ast.For) and isinstance(node.target, _ast.Name) and node.target.id == index
         binds = binds or isinstance(node, _NARAPY_ST_COMPREHENSIONS) and any(
             isinstance(g.target, _ast.Name) and g.target.id == index for g in node.generators)
-        binds = binds or isinstance(node, _NARAPY_ST_FUNCTIONS) and any(
+        binds = binds or isinstance(node, _NARAPY_ST_FUNCTIONS) and loop not in _ast.walk(node) and any(
             isinstance(n, _ast.arg) and n.arg == index
             or isinstance(n, _ast.Name) and n.id == index and isinstance(n.ctx, _ast.Store)
             for n in _ast.walk(node))
@@ -271,7 +292,7 @@ def _narapy_st_used_outside(ctx, index):
 def _narapy_st_check_range_len(ctx):
     for loop in _ast.walk(ctx.tree):
         found = _narapy_st_range_len(ctx, loop) if isinstance(loop, _ast.For) else None
-        if found and _narapy_st_only_reads_items(loop, *found) and not _narapy_st_used_outside(ctx, found[0]):
+        if found and _narapy_st_only_reads_items(loop, *found) and not _narapy_st_used_outside(ctx, loop, found[0]):
             ctx.add(loop.iter, 'range_len', index=found[0], name=found[1])
 
 
@@ -315,7 +336,8 @@ def _narapy_st_check_return_bool_block(ctx, block):
         first = _narapy_st_returned_bool(node.body)
         second = _narapy_st_returned_bool(node.orelse or block[index + 1:index + 2])
         if first is not None and second is not None and first != second:
-            ctx.add(node, 'return_bool', suggestion=_narapy_st_suggest_return(node.test, first))
+            ctx.add(node, 'return_bool', suggestion=_narapy_st_suggest_return(node.test, first),
+                    negated='' if first else 'yes')
 
 
 def _narapy_st_check_return_bool(ctx):
@@ -345,7 +367,7 @@ def _narapy_st_own_attributes(method):
 def _narapy_st_initializers(methods):
     # __init__ と、そこから self.reset() のようにたどれるメソッド
     by_name = {m.name: m for m in methods}
-    pending, found = [n for n in _NARAPY_CN_INITIALIZERS if n in by_name], set()
+    pending, found = [n for n in (*_NARAPY_CN_INITIALIZERS, '__enter__') if n in by_name], set()
     while pending:
         name = pending.pop()
         if name in found:
@@ -358,7 +380,7 @@ def _narapy_st_initializers(methods):
     return found
 
 
-def _narapy_st_dynamic_class(cls, init):
+def _narapy_st_dynamic_class(cls, initializers):
     # 属性の作られ方を追えないクラス
     if cls.decorator_list or cls.keywords or any(
             not (isinstance(b, _ast.Name) and b.id == 'object') for b in cls.bases):
@@ -369,26 +391,32 @@ def _narapy_st_dynamic_class(cls, init):
         if isinstance(node, _ast.Attribute) and node.attr in ('__dict__', '__setattr__'):
             return True
     # __init__ が self を外へ渡すと、そこで属性が作られるかもしれない
-    owners = {id(n.value) for n in _ast.walk(init) if isinstance(n, _ast.Attribute)}
-    first = (init.args.posonlyargs + init.args.args)[:1]
+    return any(_narapy_st_passes_self(method) for method in initializers)
+
+
+def _narapy_st_passes_self(method):
+    owners = {id(n.value) for n in _ast.walk(method) if isinstance(n, _ast.Attribute)}
+    first = (method.args.posonlyargs + method.args.args)[:1]
     return any(
         isinstance(n, _ast.Name) and first and n.id == first[0].arg and id(n) not in owners
-        for n in _ast.walk(init))
+        for n in _ast.walk(method))
 
 
 def _narapy_st_check_class_attributes(ctx, cls):
     methods = [s for s in cls.body if isinstance(s, _NARAPY_ST_FUNCTIONS)]
-    init = next((m for m in methods if m.name == '__init__'), None)
-    if init is None or _narapy_st_dynamic_class(cls, init):
+    if not any(m.name == '__init__' for m in methods):
+        return
+    initializers = _narapy_st_initializers(methods)
+    if _narapy_st_dynamic_class(cls, [m for m in methods if m.name in initializers]):
         return
     declared = {s.name for s in cls.body if isinstance(s, _NARAPY_RL_SCOPES)}
     declared |= {
         t.id for s in cls.body if isinstance(s, (_ast.Assign, _ast.AnnAssign))
         for t in _ast.walk(s) if isinstance(t, _ast.Name) and isinstance(t.ctx, _ast.Store)
     }
-    initializers = _narapy_st_initializers(methods)
     for method in methods:
-        if method.name in initializers:
+        # property の setter などが作る属性も、作られたものとして数える
+        if method.name in initializers or method.decorator_list:
             declared |= {n.attr for n in _narapy_st_own_attributes(method)}
     for method in methods:
         if method.name in initializers or method.decorator_list:

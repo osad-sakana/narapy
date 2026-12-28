@@ -25,16 +25,8 @@ def _narapy_sg_is_read(ctx):
     return read.__contains__
 
 
-def _narapy_sg_imported_elsewhere(ctx):
-    # ほかのファイルがこのファイルを読むなら、そこで使うための import かもしれない
-    stem = ctx.path.rsplit('/', 1)[-1].removesuffix('.py')
-    pattern = _re.compile(rf'\b{_re.escape(stem)}\b')
-    return stem == '__init__' or any(
-        name != ctx.path and pattern.search(text) for name, text in ctx.files.items())
-
-
 def _narapy_sg_check_unused_import(ctx):
-    if _narapy_sg_imported_elsewhere(ctx) or any(isinstance(n, _ast.Name) and n.id in _NARAPY_SG_DYNAMIC for n in _ast.walk(ctx.tree)):
+    if _narapy_st_imported_elsewhere(ctx) or any(isinstance(n, _ast.Name) and n.id in _NARAPY_SG_DYNAMIC for n in _ast.walk(ctx.tree)):
         return
     is_read = _narapy_sg_is_read(ctx)
     # try の中の import は、入っているかを調べる書き方
@@ -43,6 +35,9 @@ def _narapy_sg_check_unused_import(ctx):
         if not isinstance(node, (_ast.Import, _ast.ImportFrom)) or id(node) in guarded:
             continue
         for alias in node.names:
+            # import a.b は、サブモジュールを読み込むために書くことがある
+            if isinstance(node, _ast.Import) and '.' in alias.name and not alias.asname:
+                continue
             module = alias.name if isinstance(node, _ast.Import) else node.module or ''
             top = module.split('.')[0]
             # 外部のライブラリは、import だけで働くものがある
@@ -66,7 +61,8 @@ def _narapy_sg_unused_in(ctx, func):
         for target in targets:
             if isinstance(target, _ast.Name) and target.id not in used and not target.id.startswith('_'):
                 used.add(target.id)
-                _narapy_sg_warn(ctx, target, 'unused_variable', name=target.id)
+                calls = any(isinstance(n, _ast.Call) for n in _ast.walk(node.value))
+                _narapy_sg_warn(ctx, target, 'unused_variable', name=target.id, call='yes' if calls else '')
 
 
 def _narapy_sg_check_unused_variable(ctx):

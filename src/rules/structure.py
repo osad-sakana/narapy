@@ -56,6 +56,9 @@ def _narapy_st_lambda_calls(tree):
 
 
 def _narapy_st_imports_name(text, stem):
+    # 名前が出てこないファイルは、構文を調べるまでもない
+    if stem not in text:
+        return False
     try:
         tree = _ast.parse(text)
     except (SyntaxError, ValueError, MemoryError, RecursionError):

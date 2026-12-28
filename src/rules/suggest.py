@@ -62,7 +62,8 @@ def _narapy_sg_unused_in(ctx, func):
             if isinstance(target, _ast.Name) and target.id not in used and not target.id.startswith('_'):
                 used.add(target.id)
                 calls = any(isinstance(n, _ast.Call) for n in _ast.walk(node.value))
-                _narapy_sg_warn(ctx, target, 'unused_variable', name=target.id, call='yes' if calls else '')
+                _narapy_sg_warn(ctx, target, 'unused_variable', name=target.id, call='yes' if calls else '',
+                                annotated='yes' if isinstance(node, _ast.AnnAssign) else '')
 
 
 def _narapy_sg_check_unused_variable(ctx):

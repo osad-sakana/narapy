@@ -74,7 +74,7 @@ describe('直し方の文は、従っても意味が変わらない', () => {
     describeRule({ code, params } as unknown as Parameters<typeof describeRule>[0]).hint!
 
   it('要素を足すループには、list を壊さない直し方を出す', () => {
-    expect(hint('loop_mutation', { name: 'a', method: 'append' })).toContain('while i < len(a):')
+    expect(hint('loop_mutation', { name: 'a', method: 'append' })).toContain('while index < len(a):')
     expect(hint('loop_mutation', { name: 'a', method: 'remove' })).toContain('a[:]')
   })
 

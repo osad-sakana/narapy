@@ -153,9 +153,7 @@ const RULES: Record<string, (p: Params) => Described> = {
   unused_variable: p => ({
     description: `使っていない変数「${p.name}」は、消したほうがいいです。`,
     reason: '入れた値をどこでも使っていません。名前の書き間違いかもしれません。',
-    hint: p.call
-      ? '右側の処理が必要なら、「=」とその左側だけを消してください。'
-      : 'いらなければ、この代入を消してください。',
+    hint: unusedVariableHint(p),
   }),
   string_concat: () => ({
     description: '文字列に値を入れるときは、f-string を使ったほうがいいです。',
@@ -200,10 +198,17 @@ function typeHintDescription(p: Params): string {
   return `「${p.name}」には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
 }
 
+function unusedVariableHint(p: Params): string {
+  if (!p.call) return 'いらなければ、この代入を消してください。'
+  // 型ヒントは一緒に消し、a = b = f() は使っていない名前の分だけを消す
+  const target = p.annotated ? '「=」とその左側' : `「${p.name} =」`
+  return `右側の処理が必要なら、${target}だけを消してください。`
+}
+
 function loopMutationHint(p: Params): string {
   // 足した要素も回したいとき（探索など）は、コピーを回すと途中で終わる
   if (['append', 'extend', 'insert', '+='].includes(p.method)) {
-    return `足した要素も処理するなら「while i < len(${p.name}):」で「${p.name}[i]」を順に取り出し（i は 0 から 1 ずつ増やす）、そうでなければ新しい list に足してください。`
+    return `足した要素も処理するなら「while index < len(${p.name}):」で「${p.name}[index]」を順に取り出し（index は 0 から 1 ずつ増やす）、そうでなければ新しい list に足してください。`
   }
   return `コピーの「${p.name}[:]」を回すか、残す要素を新しい list に入れてください。`
 }

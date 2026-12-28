@@ -106,6 +106,20 @@ export const RUNTIME_SAMPLES: readonly (readonly [errorType: string, message: st
   ['SyntaxError', "closing parenthesis ']' does not match opening parenthesis '('"],
 ]
 
+// エラー行を見て説明を作るものは、行のソースも渡す。line は 1 始まり
+export const SOURCE_SAMPLES: readonly (readonly [errorType: string, msg: string, line: number, lines: readonly string[]])[] = [
+  ['SyntaxError', 'invalid syntax', 1, ['For i in range(3):', '    print(i)']],
+  ['SyntaxError', "expected ':'", 3, ['if x > 1:', '    pass', 'else if x < 0:', '    pass']],
+  ['SyntaxError', "expected ':'", 3, ['if x > 1:', '    pass', 'else x < 0:', '    pass']],
+  ['SyntaxError', "expected ':'", 1, ['if x > 1', '    pass']],
+  ['SyntaxError', "expected ':'", 1, ['if x > 1 print(x)']],
+  ['SyntaxError', 'invalid syntax', 1, ['defgreet():', '    pass']],
+  ['IndentationError', "expected an indented block after 'if' statement on line 1", 2, ['if x > 1:', 'print(x)']],
+  ['IndentationError', 'unexpected indent', 2, ['x = 1', '    print(x)']],
+  ['IndentationError', 'unindent does not match any outer indentation level', 3, ['if x > 1:', '    print(x)', '  print(x)']],
+  ['TabError', 'inconsistent use of tabs and spaces in indentation', 3, ['if x > 1:', '    print(x)', '\tprint(x)']],
+]
+
 export const RULE_SAMPLES: readonly (readonly [code: string, severity: 'error' | 'warning', params: Params])[] = [
   ['const_reassign', 'error', { name: 'MAX_HP' }],
   ['const_mutate', 'error', { name: 'COLORS' }],

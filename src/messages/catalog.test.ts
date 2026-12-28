@@ -30,6 +30,22 @@ describe('メッセージ一覧', () => {
     expect(searchCatalog(entries, '予約語 class', '実行時エラー').length).toBeGreaterThan(0)
   })
 
+  // エラー行を見て作る文言（issue #130）
+  it.each([
+    '大文字と小文字が違います',
+    '「else if」という書き方はできません',
+    '「else」には条件を書けません',
+    '最後に「:」がありません',
+    '「:」が足りない場所があります',
+    '半角スペースがありません',
+    '中身が、字下げされていません',
+    '字下げが、深すぎます',
+    'どの行ともそろっていません',
+    'タブと空白が混ざっています',
+  ])('エラー行を見る説明が載っている: %s', words => {
+    expect(buildCatalog().some(e => e.title.includes(words))).toBe(true)
+  })
+
   it('Python のエラー、警告、Narapy 規則の順に分類ごとに並べる', () => {
     const order = buildCatalog().map(e => CATEGORIES.indexOf(e.category))
     expect(order).toEqual([...order].sort((a, b) => a - b))

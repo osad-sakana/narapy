@@ -3,7 +3,7 @@ import type { Diagnostic } from '../lint/diagnoseResult'
 import { toMissingCallProblems } from '../lint/missingCallProblems'
 import { translatePythonError } from '../runner/errorTranslator'
 import { badgeLabel, type BadgeLabel, type ProblemItem } from '../problems/problemView'
-import { CERTAIN_SAMPLES, RULE_SAMPLES, RUNTIME_SAMPLES } from './samples'
+import { CERTAIN_SAMPLES, RULE_SAMPLES, RUNTIME_SAMPLES, SOURCE_SAMPLES } from './samples'
 
 // 一覧はこの順に並べる（Python のエラー → 警告 → Narapy 規則）
 export const CATEGORIES = [
@@ -52,7 +52,20 @@ function typingEntries(): CatalogEntry[] {
     { ...AT, kind: 'undefined_name', severity: 'error', name: 'pritn', suggestion: 'print' },
     { ...AT, kind: 'call_arguments', severity: 'error', name: 'greet', problem: 'missing', missing: ['name'] },
     { ...AT, kind: 'call_arguments', severity: 'error', name: 'greet', problem: 'too_many', expected: 0, given: 1 },
+    { ...AT, kind: 'undefined_name', severity: 'error', name: 'Print', suggestion: 'print' },
   ])
+}
+
+function sourceEntries(): CatalogEntry[] {
+  return SOURCE_SAMPLES.flatMap(([errorType, msg, line, lines]) => {
+    // 行の途中の : 忘れを区別できるように、エラーの位置は 2 つ目の文の始まりにする
+    const at = lines[line - 1].indexOf(' print(')
+    const col = at > 0 ? at + 2 : lines[line - 1].length + 1
+    const diagnostic: Diagnostic = {
+      ...AT, kind: 'syntax', severity: 'error', errorType, msg, line, col, sourceLine: lines[line - 1],
+    }
+    return toProblemItems([diagnostic], lines).map(item => fromItem('入力中の診断', item))
+  })
 }
 
 function warningEntries(): CatalogEntry[] {
@@ -84,7 +97,7 @@ function runtimeEntries(): CatalogEntry[] {
 }
 
 export function buildCatalog(): CatalogEntry[] {
-  return [...certainEntries(), ...typingEntries(), ...runtimeEntries(), ...warningEntries(), ...ruleEntries()]
+  return [...certainEntries(), ...typingEntries(), ...sourceEntries(), ...runtimeEntries(), ...warningEntries(), ...ruleEntries()]
 }
 
 // 空白で区切った語をすべて含むものを返す（大文字・小文字は区別しない）。category が null なら全分類

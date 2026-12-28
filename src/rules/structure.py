@@ -173,7 +173,7 @@ def _narapy_st_may_leave_earlier(ctx, statements):
         or any(_narapy_ht_may_not_return(ctx, s) for s in statements)
 
 
-def _narapy_st_falls(ctx, block, is_elif=False):
+def _narapy_st_falls(ctx, block, in_else=False):
     # block の最後まで進んで、return せずに抜けることがあると言い切れるか
     if _narapy_st_may_leave_earlier(ctx, block[:-1]):
         return False
@@ -182,10 +182,10 @@ def _narapy_st_falls(ctx, block, is_elif=False):
         if isinstance(last.test, _ast.Constant):
             return False
         if not last.orelse:
-            # else の無い elif の連なりは、条件ですべてを尽くしているかもしれない
-            return not is_elif
+            # elif や else の中の if は、条件ですべてを尽くしているかもしれない
+            return not in_else
         return _narapy_st_falls(ctx, last.body) \
-            or _narapy_st_falls(ctx, last.orelse, _narapy_st_is_elif(last, last.orelse))
+            or _narapy_st_falls(ctx, last.orelse, True)
     if not isinstance(last, (_ast.Assign, _ast.AnnAssign, _ast.AugAssign, _ast.Expr)):
         return False
     if all(_narapy_ht_is_placeholder(s) for s in block):

@@ -59,6 +59,8 @@ describe('追加の違反: 出さない', () => {
     ['並べ替え', 'a = [[2, 1]]\nfor x in a:\n    x.sort()\n    a.sort()'],
     ['型の分からない引数', 'def f(a):\n    for x in a:\n        a.remove(x)'],
     ['尽くしている elif', 'def f(n):\n    if n > 0:\n        return 1\n    elif n <= 0:\n        return 2'],
+    ['else の中の if で尽くす', 'def f(a):\n    if a > 0:\n        return 1\n    else:\n        if a <= 0:\n            return 2'],
+    ['elif の後の else の中の if', 'def f(a):\n    if a > 0:\n        return 1\n    elif a < 0:\n        return 2\n    else:\n        if a == 0:\n            return 3'],
     ['並んだ if', 'def f(n):\n    if n:\n        return 1\n    m = 2\n    if not n:\n        return m'],
     ['for で終わる', 'def f(n):\n    for d in range(2, n + 1):\n        if n % d == 0:\n            return d'],
     ['例外で終わる', 'def fail():\n    raise ValueError\ndef f(n):\n    if n:\n        return n\n    else:\n        fail()'],

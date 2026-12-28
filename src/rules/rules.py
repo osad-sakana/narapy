@@ -8,14 +8,14 @@ import ast as _ast, json as _json, sys as _sys
 # 「_」で始まるが、外から使ってよい名前（namedtuple と Enum）
 _NARAPY_RL_NAMEDTUPLE = ('_replace', '_asdict', '_fields', '_make', '_field_defaults', '_value_', '_name_', '_exit')
 _NARAPY_RL_SCOPES = (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)
-# 定数をまとめた自作ファイルは、import * で読んでよい
-_NARAPY_RL_STAR_MODULES = ('settings', 'config', 'constants')
 _NARAPY_RL_CONTAINERS = ('deque', 'defaultdict', 'Counter', 'OrderedDict')
 
 
 class _NarapyRlContext:
-    def __init__(self, tree, lines):
+    def __init__(self, tree, lines, path='', files=None):
         self.tree, self.lines, self.found = tree, lines, []
+        # files はエクスプローラー上の .py（パス → 中身）
+        self.path, self.files = path, files or {}
         self.bindings = _narapy_ty_bindings(tree)
         self.types = _narapy_ty_types(self.bindings)
         self.imported = {
@@ -169,6 +169,56 @@ def _narapy_rl_check_attribute_none(ctx, node):
         ctx.add(value, 'assign_none', name=owner, method=value.func.attr)
 
 
+def _narapy_rl_module_file(ctx, node):
+    # from X import * が読むプロジェクト内のファイル。ライブラリや見つからないものは None
+    parts = node.module.split('.') if node.module else []
+    if node.level:
+        folders = ctx.path.split('/')[:-1]
+        if node.level - 1 > len(folders):
+            return None
+        parts = folders[:len(folders) - (node.level - 1)] + parts
+    elif parts[0] in _sys.stdlib_module_names:
+        return None
+    base = '/'.join(parts)
+    candidates = (f'{base}.py', f'{base}/__init__.py') if base else ('__init__.py',)
+    return next((name for name in candidates if name in ctx.files), None)
+
+
+def _narapy_rl_is_constant_statement(statement):
+    if isinstance(statement, _ast.Import):
+        return True
+    if isinstance(statement, _ast.ImportFrom):
+        return all(a.name != '*' for a in statement.names)
+    if isinstance(statement, _ast.Expr):
+        return isinstance(statement.value, _ast.Constant)
+    if isinstance(statement, _ast.Assign):
+        targets = statement.targets
+    elif isinstance(statement, _ast.AnnAssign):
+        targets = [statement.target]
+    else:
+        return False
+    names = [e for t in targets for e in (t.elts if isinstance(t, (_ast.Tuple, _ast.List)) else [t])]
+    return all(
+        isinstance(n, _ast.Name) and (n.id == '__all__' or n.id == n.id.upper() and any('A' <= c <= 'Z' for c in n.id))
+        for n in names)
+
+
+def _narapy_rl_check_star(ctx, node):
+    module = '.' * node.level + (node.module or '')
+    file = _narapy_rl_module_file(ctx, node)
+    if file is None:
+        ctx.add(node, 'star_import', module=module)
+        return
+    try:
+        body = _ast.parse(ctx.files[file]).body
+    except (SyntaxError, ValueError):
+        ctx.add(node, 'star_import', module=module)
+        return
+    other = next((s for s in body if not _narapy_rl_is_constant_statement(s)), None)
+    if other is not None:
+        ctx.add(node, 'star_import', module=module, file=file, line=str(other.lineno))
+
+
 def _narapy_rl_check_statements(ctx):
     for node in _ast.walk(ctx.tree):
         if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.Lambda)):
@@ -183,9 +233,8 @@ def _narapy_rl_check_statements(ctx):
                 ctx.add(node.value, 'assign_none', name=mutator[0], method=mutator[1])
             _narapy_rl_check_attribute_none(ctx, node)
             _narapy_rl_check_result_none(ctx, node)
-        elif isinstance(node, _ast.ImportFrom) and any(a.name == '*' for a in node.names) \
-                and node.module not in _NARAPY_RL_STAR_MODULES:
-            ctx.add(node, 'star_import', module=node.module or '.')
+        elif isinstance(node, _ast.ImportFrom) and any(a.name == '*' for a in node.names):
+            _narapy_rl_check_star(ctx, node)
         elif isinstance(node, _ast.ExceptHandler) and node.type is None:
             ctx.add(node, 'bare_except')
         elif isinstance(node, _ast.Compare):
@@ -251,8 +300,8 @@ def _narapy_rl_check_filename(ctx, path):
         })
 
 
-def _narapy_rl_check(tree, lines, path):
-    ctx = _NarapyRlContext(tree, lines)
+def _narapy_rl_check(tree, lines, path, files):
+    ctx = _NarapyRlContext(tree, lines, path, files)
     checks = (
         _narapy_rl_check_reassign, _narapy_rl_check_const_mutation, _narapy_rl_check_private,
         _narapy_rl_check_hints, _narapy_rl_check_statements, _narapy_rl_check_lines,
@@ -285,7 +334,7 @@ def _narapy_rl_runtime(tree, lines, failed):
     }]
 
 
-def _narapy_check_source(source, rules_on, path):
+def _narapy_check_source(source, rules_on, path, files_json='{}'):
     result = _json.loads(_narapy_diagnose(source))
     if result['status'] != 'ok' or any(d['kind'] == 'syntax' for d in result['diagnostics']):
         return _json.dumps(result)
@@ -299,7 +348,7 @@ def _narapy_check_source(source, rules_on, path):
     found = result['diagnostics'] + _narapy_rl_runtime(tree, lines, failed)
     if rules_on:
         try:
-            rule_found, rule_failed = _narapy_rl_check(tree, lines, path)
+            rule_found, rule_failed = _narapy_rl_check(tree, lines, path, _json.loads(files_json))
             found += rule_found
             failed += rule_failed
         except Exception as error:

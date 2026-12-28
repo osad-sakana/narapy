@@ -1,8 +1,11 @@
 import { parseDiagnoseResult, type DiagnoseResult } from './diagnoseResult'
+import type { SourceFile } from '../lib/projectFiles'
 
 export interface DiagnoseOptions {
   readonly rulesOn: boolean
   readonly path: string
+  // import * の読み込み先を調べるための、プロジェクトの .py
+  readonly files?: readonly SourceFile[]
 }
 
 export interface DiagnoseRequesterDeps {

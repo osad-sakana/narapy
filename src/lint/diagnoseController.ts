@@ -4,6 +4,7 @@ import { requestDiagnose } from '../editor/completion'
 import { decideLintApply } from './decide'
 import { toDiagnoseMarkers, toProblemItems } from './diagnoseMarkers'
 import type { ProblemItem } from '../problems/problemView'
+import type { SourceFile } from '../lib/projectFiles'
 
 const MARKER_OWNER = 'narapy.diagnose'
 // 入力の途中（書きかけの括弧など）で赤く点滅しないよう、入力が止まってから検査する
@@ -12,6 +13,7 @@ const DEBOUNCE_MS = 700
 // 内容が変わっていなければ間隔をあけて検査し直す
 const RETRY_MS = 2000
 const MAX_RETRIES = 6
+const IMPORT_STAR = /\bimport\s*\(?\s*\*/
 
 export interface DiagnoseDeps {
   readonly editor: EditorInstance
@@ -20,6 +22,7 @@ export interface DiagnoseDeps {
   readonly isSuppressed: () => boolean
   // Narapy 規則も調べるか
   readonly isRulesOn?: () => boolean
+  readonly getSourceFiles?: () => readonly SourceFile[]
   // 実行ログ上の問題カードを更新する。空配列なら問題なし（隠す）
   readonly onProblems?: (items: readonly ProblemItem[]) => void
 }
@@ -35,7 +38,8 @@ export interface DiagnoseController {
 }
 
 // 入力中の構文エラー・未定義の名前などを、実行せずに波線で知らせる
-export function initDiagnose({ editor, getEditorPath, isSuppressed, isRulesOn, onProblems }: DiagnoseDeps): DiagnoseController {
+export function initDiagnose(deps: DiagnoseDeps): DiagnoseController {
+  const { editor, getEditorPath, isSuppressed, isRulesOn, getSourceFiles, onProblems } = deps
   let timer: ReturnType<typeof setTimeout> | null = null
   let retries = 0
 
@@ -53,10 +57,11 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, isRulesOn, o
     }
 
     const sentVersion = model.getVersionId()
-    const result = await requestDiagnose(model.getValue(), {
-      rulesOn: isRulesOn?.() ?? false,
-      path: getEditorPath(),
-    })
+    const code = model.getValue()
+    const rulesOn = isRulesOn?.() ?? false
+    // ファイルの受け渡しは、import * を調べるときだけ
+    const files = rulesOn && IMPORT_STAR.test(code) ? getSourceFiles?.() : undefined
+    const result = await requestDiagnose(code, { rulesOn, path: getEditorPath(), files })
     if (result.status === 'superseded') return []
 
     const decision = decideLintApply({

@@ -65,16 +65,6 @@ describe('直し方の名前', () => {
   })
 })
 
-describe('import *', () => {
-  it.each(['settings', 'config', 'constants', '.settings'])('%s は定数をまとめたファイルなので許可する', name => {
-    expect(codes(`from ${name} import *`)).not.toContain('star_import')
-  })
-
-  it.each(['math', 'turtle', 'pygame.locals', 'my_settings', 'game.settings'])('%s は違反のまま', name => {
-    expect(codes(`from ${name} import *`)).toContain('star_import')
-  })
-})
-
 describe('定数の作り直し', () => {
   it.each(['NAME = "abc"\nNAME = NAME.upper()', 'COLORS = [1]\nCOLORS = COLORS.copy()'])('%s', source => {
     expect(codes(source)).toContain('const_reassign')

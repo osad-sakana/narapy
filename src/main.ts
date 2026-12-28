@@ -162,6 +162,8 @@ const formatController = initFormatController({
 })
 
 // --- ファイルエクスプローラー初期化 ---
+// import * の判定はほかのファイルの中身で変わる。diagnose は後で作るので、作成後に差し替える
+let recheckDiagnose: () => void = () => {}
 const explorerContainer = document.getElementById('fileExplorer') as HTMLElement
 const { refresh: refreshExplorer } = createExplorer(explorerContainer, {
   onFileSelect: (path) => {
@@ -174,11 +176,13 @@ const { refresh: refreshExplorer } = createExplorer(explorerContainer, {
     modelRegistry.prune(listFilePaths())
     // 削除されたファイルに対して基準を記録していた場合、無意味な差分表示にならないよう破棄する
     instructorController.discardBaselineIfPath(path)
+    recheckDiagnose()
   },
   onFileUpserted: (path) => {
     // アップロードによる上書きも、非アクティブファイルへは無言で内容だけが変わるため
     // 削除と同様に扱い、対象ファイルの基準があれば破棄する（新規追加時は基準が無いため無害）
     instructorController.discardBaselineIfPath(path)
+    recheckDiagnose()
   },
 })
 
@@ -308,6 +312,7 @@ const diagnose = initDiagnose({
   getEditorPath: () => fileSwitcher.getEditorPath(),
   isSuppressed: () => instructorController.isOn(),
   isRulesOn: () => narapyRulesToggle.checked,
+  getSourceFiles: () => selectSourceFiles(getFiles()),
   onProblems: items => {
     diagnoseItems = items
     renderAllProblems()
@@ -315,6 +320,7 @@ const diagnose = initDiagnose({
     setRunBlocked(runBlockedReason(items))
   },
 })
+recheckDiagnose = () => diagnose.recheck()
 narapyRulesToggle.addEventListener('change', () => {
   saveRulesOn(narapyRulesToggle.checked)
   diagnose.recheck()

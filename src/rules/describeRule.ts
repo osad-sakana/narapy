@@ -91,9 +91,7 @@ const RULES: Record<string, (p: Params) => Described> = {
   star_import: p => ({
     description: '「import *」は、使わないようにするべきです。',
     reason: 'どの名前がどこから来たのか分からなくなり、知らないうちに上書きされます。',
-    hint: p.module.startsWith('.')
-      ? `「from ${p.module} import 名前」と書いてください。`
-      : `「import ${p.module}」か「from ${p.module} import 名前」と書いてください。`,
+    hint: starImportHint(p),
   }),
   bool_name: p => ({
     description: p.target === 'function'
@@ -118,6 +116,14 @@ function typeHintDescription(p: Params): string {
   if (p.where === 'return') return `「${p.name}」は、型ヒントのとおり ${p.expected} を返すようにするべきです。`
   if (p.where === 'element') return `「${p.name}」の要素には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
   return `「${p.name}」には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
+}
+
+function starImportHint(p: Params): string {
+  const fix = p.module.startsWith('.')
+    ? `「from ${p.module} import 名前」と書いてください。`
+    : `「import ${p.module}」か「from ${p.module} import 名前」と書いてください。`
+  if (!p.file) return fix
+  return `定数（大文字の名前）だけのファイルなら「import *」で読めます。「${p.file}」の ${p.line} 行目を直すか、${fix}`
 }
 
 function renameHint(name: string, suggestion: string): string {

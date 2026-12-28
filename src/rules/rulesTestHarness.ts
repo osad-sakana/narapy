@@ -23,10 +23,12 @@ export async function loadRulesPython(): Promise<PyodideInterface> {
   return py
 }
 
-export function checkSource(py: PyodideInterface, source: string, rulesOn = true, path = 'main.py'): Diag[] {
+export function checkSource(
+  py: PyodideInterface, source: string, rulesOn = true, path = 'main.py', files: Record<string, string> = {},
+): Diag[] {
   const fn = py.globals.get('_narapy_check_source')
   try {
-    const result = JSON.parse(fn(source, rulesOn, path) as string) as { status: string; diagnostics: Diag[]; failed?: string[] }
+    const result = JSON.parse(fn(source, rulesOn, path, JSON.stringify(files)) as string) as { status: string; diagnostics: Diag[]; failed?: string[] }
     expect(result.status).toBe('ok')
     expect(result.failed ?? []).toEqual([])
     return result.diagnostics

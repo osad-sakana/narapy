@@ -31,6 +31,9 @@ export interface Palette {
   success: string
   /** 警告 */
   warn: string
+  // 問題カード: 実行できる問題（黄）と提案（青）
+  caution: string
+  info: string
   /** コードエディタの背景 */
   editor: string
   /** コードの既定文字色 */
@@ -55,6 +58,8 @@ export const DARK_PALETTE: Palette = {
   danger: '#ed5350',
   success: '#45b164',
   warn: '#f1944f',
+  caution: '#e8c547',
+  info: '#5b9dff',
   editor: '#000000',
   code: '#d7d8dd',
   codeKeyword: '#b28fef',
@@ -77,6 +82,8 @@ export const LIGHT_PALETTE: Palette = {
   danger: '#be222a',
   success: '#00722e',
   warn: '#9a3e00',
+  caution: '#8a6d00',
+  info: '#1d5fc4',
   editor: '#fbfbfc',
   code: '#2a2b2f',
   codeKeyword: '#6d41a9',

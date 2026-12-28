@@ -9,6 +9,8 @@ import type { ProblemItem } from '../problems/problemView'
 export interface MarkerSeverities {
   readonly error: number
   readonly warning: number
+  // Narapy 規則の提案
+  readonly info: number
 }
 
 const FALLBACK_SYNTAX: Described = {
@@ -111,10 +113,15 @@ export function toProblemItems(diagnostics: readonly Diagnostic[]): ProblemItem[
   }))
 }
 
+function markerSeverity(d: Diagnostic, severities: MarkerSeverities): number {
+  if (d.severity === 'error') return severities.error
+  return d.kind === 'rule' ? severities.info : severities.warning
+}
+
 // monaco を import しない純粋関数にするため、severity は呼び出し側から受け取る
 export function toDiagnoseMarkers(diagnostics: readonly Diagnostic[], severities: MarkerSeverities): LintMarker[] {
   return diagnostics.map(d => ({
-    severity: d.severity === 'error' ? severities.error : severities.warning,
+    severity: markerSeverity(d, severities),
     message: buildDiagnosticMessage(d),
     startLineNumber: d.line,
     startColumn: d.col,

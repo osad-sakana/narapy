@@ -33,6 +33,8 @@
   --color-danger: #ed5350;
   --color-success: #45b164;
   --color-warn: #f1944f;
+  --color-caution: #e8c547;
+  --color-info: #5b9dff;
   --color-editor: #000000;
   --color-code: #d7d8dd;
   --color-code-keyword: #b28fef;
@@ -62,6 +64,8 @@
     --color-danger: #be222a;
     --color-success: #00722e;
     --color-warn: #9a3e00;
+    --color-caution: #8a6d00;
+    --color-info: #1d5fc4;
     --color-editor: #fbfbfc;
     --color-code: #2a2b2f;
     --color-code-keyword: #6d41a9;
@@ -85,6 +89,8 @@
   --color-danger: #be222a;
   --color-success: #00722e;
   --color-warn: #9a3e00;
+  --color-caution: #8a6d00;
+  --color-info: #1d5fc4;
   --color-editor: #fbfbfc;
   --color-code: #2a2b2f;
   --color-code-keyword: #6d41a9;
@@ -405,14 +411,11 @@
 #problems { list-style: none; margin: 0; padding: 0.6rem 0.8rem; display: grid; align-content: start; gap: 0.7rem; }
 #problems[hidden] { display: none; }
 .problem { display: grid; gap: 0.6rem; padding: 0.8rem 0.9rem; border-radius: 12px; font-size: 13px; line-height: 1.6; background: color-mix(in srgb, var(--color-danger) 10%, var(--color-panel)); }
-.problem.warning { background: color-mix(in srgb, var(--color-warn) 10%, var(--color-panel)); }
+/* 色は 赤=実行できない / 黄=実行できるが問題 / 青=提案 */
+.problem.warning { background: color-mix(in srgb, var(--color-caution) 12%, var(--color-panel)); }
 .problem-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.7rem; }
 .problem-code { padding: 0.1rem 0.55rem; font: 700 11px var(--font-mono); border-radius: 6px; border: 0; color: #fff; background: var(--color-danger); cursor: pointer; }
-.problem.warning .problem-code { background: var(--color-warn); }
-/* Narapy 規則。文法エラー（赤）・警告（黄）と区別する。提案は点線の枠 */
-.problem.rule { background: color-mix(in srgb, var(--color-accent) 12%, var(--color-panel)); border: 1px solid var(--color-accent); }
-.problem.rule.warning { border-style: dashed; }
-.problem.rule .problem-code { background: var(--color-accent); color: var(--color-canvas); }
+.problem.warning .problem-code { background: var(--color-caution); color: var(--color-canvas); }
 .problem .problem-code:hover { background: var(--color-ink); color: var(--color-canvas); }
 .problem-dismiss { padding: 0.1rem 0.6rem; font-size: 11px; border-radius: 6px; border: 1px solid var(--color-line); color: var(--color-muted); background: transparent; cursor: pointer; }
 .problem-dismiss:hover { color: var(--color-ink); background: var(--color-hover); }
@@ -423,9 +426,13 @@
 .ex-no { flex: none; width: 2.6rem; padding-right: 0.8rem; text-align: right; color: var(--color-muted); user-select: none; }
 .ex-dim { opacity: 0.55; }
 .ex-hl { background: color-mix(in srgb, var(--color-danger) 25%, transparent); border-radius: 3px; }
-.problem.warning .ex-hl { background: color-mix(in srgb, var(--color-warn) 25%, transparent); }
+.problem.warning .ex-hl { background: color-mix(in srgb, var(--color-caution) 30%, transparent); }
 .ex-ghost { visibility: hidden; }
 .ex-under { color: transparent; text-decoration: underline wavy var(--color-danger); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
-.problem.warning .ex-under { text-decoration-color: var(--color-warn); }
+.problem.warning .ex-under { text-decoration-color: var(--color-caution); }
+.problem.info { background: color-mix(in srgb, var(--color-info) 12%, var(--color-panel)); }
+.problem.info .problem-code { background: var(--color-info); color: var(--color-canvas); }
+.problem.info .ex-hl { background: color-mix(in srgb, var(--color-info) 25%, transparent); }
+.problem.info .ex-under { text-decoration-color: var(--color-info); }
 .problem-help { display: flex; gap: 0.7rem; align-items: baseline; color: var(--color-ink); }
 .problem-help-tag { flex: none; padding: 0.05rem 0.5rem; border-radius: 6px; background: color-mix(in srgb, var(--color-accent) 22%, transparent); color: var(--color-ink); font-size: 11px; font-weight: 700; }

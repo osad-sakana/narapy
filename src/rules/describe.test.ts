@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildDiagnosticMessage, toProblemItems } from '../lint/diagnoseMarkers'
 import { parseDiagnoseResult, type Diagnostic } from '../lint/diagnoseResult'
+import { problemView } from '../problems/problemView'
 import { runBlockedReason } from './blockedReason'
 
 const base = { line: 1, col: 1, endLine: 1, endCol: 2 }
@@ -19,6 +20,15 @@ describe('Narapy 規則の表示', () => {
     expect(error.reason).toContain('Python では動きます')
     expect(warning).toMatchObject({ code: '提案', severity: 'warning' })
     expect(warning.title).toMatch(/ほうがいいです。$/)
+  })
+
+  it('色は、実行できない=error、提案=info、そのほかの警告=warning', () => {
+    const tones = toProblemItems([
+      rule('bare_except', 'error'),
+      rule('multi_statement', 'warning'),
+      { ...base, kind: 'unused_comparison', severity: 'warning' },
+    ]).map(item => problemView(item, ['x']).tone)
+    expect(tones).toEqual(['error', 'info', 'warning'])
   })
 
   it('マーカーの文言でも文法エラーと区別する', () => {

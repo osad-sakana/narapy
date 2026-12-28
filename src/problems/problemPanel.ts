@@ -44,7 +44,7 @@ function excerpt(view: ProblemView): HTMLElement {
 
 export function buildProblemCard(item: ProblemItem, lines: readonly string[], hooks: ProblemPanelHooks): HTMLElement {
   const view = problemView(item, lines)
-  const li = el('li', `problem ${view.severity}${view.isRule ? ' rule' : ''}`)
+  const li = el('li', `problem ${view.tone}`)
 
   const head = el('div', 'problem-head')
   const badge = el('button', 'problem-code', view.code)

@@ -17,14 +17,15 @@ export interface ProblemItem {
   readonly columnKnown?: boolean
   // true なら、カードに「この警告を表示しない」ボタンを付ける
   readonly dismissable?: boolean
-  // true なら Narapy 規則。Python のエラー・警告と色を分ける
+  // true なら Narapy 規則。severity が warning のものは提案として青で出す
   readonly isRule?: boolean
 }
 
 export interface ProblemView {
   readonly severity: 'error' | 'warning'
   readonly code: string
-  readonly isRule: boolean
+  // カードの色。error=赤（実行できない）/ warning=黄 / info=青（提案）
+  readonly tone: 'error' | 'warning' | 'info'
   readonly title: string
   readonly where: string
   // エラーの行のソースが分かるか（分からなければ抜粋を出さない）
@@ -46,7 +47,7 @@ export function problemView(item: ProblemItem, lines: readonly string[]): Proble
   return {
     severity: item.severity,
     code: item.code,
-    isRule: item.isRule === true,
+    tone: item.isRule && item.severity === 'warning' ? 'info' : item.severity,
     title: item.title,
     where: item.line < 1 ? '' : item.columnKnown === false ? `${item.line}行目` : `${item.line}行目 ${item.col}列`,
     hasSource: lines[index] !== undefined,

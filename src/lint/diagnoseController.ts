@@ -81,6 +81,7 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, isRulesOn, o
       toDiagnoseMarkers(result.diagnostics, {
         error: monaco.MarkerSeverity.Error,
         warning: monaco.MarkerSeverity.Warning,
+        info: monaco.MarkerSeverity.Info,
       }),
     )
     const items = toProblemItems(result.diagnostics)

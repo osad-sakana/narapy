@@ -1,3 +1,4 @@
+import { buildTitle } from '../problems/problemPanel'
 import { initTheme } from '../theme/index'
 import { buildCatalog, CATEGORIES, searchCatalog, type CatalogEntry, type Category } from './catalog'
 
@@ -18,7 +19,7 @@ function helpRow(tag: string, text: string): HTMLElement {
 function card(entry: CatalogEntry): HTMLElement {
   const li = el('li', `problem ${entry.tone}`)
   const head = el('div', 'problem-head')
-  head.append(el('span', 'problem-code', entry.badge), el('strong', 'problem-title', entry.title))
+  head.append(el('span', 'problem-code', entry.badge), buildTitle(entry.title, entry.errorType))
   li.append(head)
   if (entry.reason) li.append(helpRow('原因', entry.reason))
   if (entry.hint) li.append(helpRow('直し方', entry.hint))

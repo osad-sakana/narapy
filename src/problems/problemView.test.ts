@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { problemView } from './problemView'
+import { badgeLabel, problemView } from './problemView'
 import type { ProblemItem } from './problemView'
 
 const item = (over: Partial<ProblemItem> = {}): ProblemItem => ({
   severity: 'error',
-  code: '文法',
+  errorType: 'SyntaxError',
   title: 'コロン（:）が必要です。',
   reason: '理由です。',
   hint: '行の最後にコロンを付けてください。',
@@ -54,5 +54,14 @@ describe('problemView', () => {
     expect(v.title).toBe('コロン（:）が必要です。')
     expect(v.reason).toBe('理由です。')
     expect(v.hint).toBe('行の最後にコロンを付けてください。')
+  })
+})
+
+describe('badgeLabel', () => {
+  it('バッジは 4 種類にそろえる', () => {
+    expect(badgeLabel({ severity: 'error' })).toBe('エラー')
+    expect(badgeLabel({ severity: 'warning' })).toBe('警告')
+    expect(badgeLabel({ severity: 'error', isRule: true })).toBe('Narapy規則違反')
+    expect(badgeLabel({ severity: 'warning', isRule: true })).toBe('Narapy規則提案')
   })
 })

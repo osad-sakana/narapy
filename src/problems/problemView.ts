@@ -1,8 +1,8 @@
 // 問題カード 1 件ぶんの中身。画面の部品ではなく、ただのデータ（DOM に触れない純粋関数）
 export interface ProblemItem {
   readonly severity: 'error' | 'warning'
-  // カード左上のバッジ（「文法」「名前」など）
-  readonly code: string
+  // 見出しの先頭に赤字で出す Python のエラー名（警告や Narapy 規則には無い）
+  readonly errorType?: string
   // 何が起きたか
   readonly title: string
   // なぜそうなるか（無ければ省く）
@@ -29,9 +29,18 @@ export interface ProblemItem {
   readonly isRule?: boolean
 }
 
+export type BadgeLabel = 'エラー' | '警告' | 'Narapy規則違反' | 'Narapy規則提案'
+
+export function badgeLabel(item: Pick<ProblemItem, 'severity' | 'isRule'>): BadgeLabel {
+  if (item.isRule) return item.severity === 'error' ? 'Narapy規則違反' : 'Narapy規則提案'
+  return item.severity === 'error' ? 'エラー' : '警告'
+}
+
 export interface ProblemView {
   readonly severity: 'error' | 'warning'
-  readonly code: string
+  // カード左上のバッジ
+  readonly badge: BadgeLabel
+  readonly errorType: string | undefined
   // カードの色。error=赤（実行できない）/ warning=黄 / info=青（提案）
   readonly tone: 'error' | 'warning' | 'info'
   readonly title: string
@@ -78,7 +87,8 @@ export function problemView(item: ProblemItem, lines: readonly string[]): Proble
   const previous = lines[index - 1]
   return {
     severity: item.severity,
-    code: item.code,
+    badge: badgeLabel(item),
+    errorType: item.errorType,
     tone: item.isRule && item.severity === 'warning' ? 'info' : item.severity,
     title: item.title,
     where: item.line < 1 ? '' : item.columnKnown === false ? `${item.line}行目` : `${item.line}行目 ${item.col}列`,

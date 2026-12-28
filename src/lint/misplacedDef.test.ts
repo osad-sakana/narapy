@@ -49,7 +49,6 @@ describe('字下げの間違いで def が別の場所にある', () => {
     const [item] = toProblemItems(misplaced(NESTED))
     expect(item).toMatchObject({
       severity: 'warning',
-      code: '字下げ',
       title: '「Dog」に「bark」というメソッドがありません（8行目で使っています）。',
       reference: 2,
       showIndent: true,

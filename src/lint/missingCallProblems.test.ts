@@ -7,7 +7,7 @@ const expr: MissingCallWarning = { name: 'greet', kind: 'expr', line: 3, col: 1,
 describe('toMissingCallProblems', () => {
   it('黄色の警告カードにし、位置を写す', () => {
     const [p] = toMissingCallProblems([expr])
-    expect(p).toMatchObject({ severity: 'warning', code: '呼び出し', line: 3, col: 1, endLine: 3, endCol: 6, dismissable: true })
+    expect(p).toMatchObject({ severity: 'warning', line: 3, col: 1, endLine: 3, endCol: 6, dismissable: true })
   })
 
   it('式だけのときは () の付け忘れを 何が・原因・直し方 で説明する', () => {

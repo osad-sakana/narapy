@@ -3,7 +3,7 @@ import { findRunHint, keepRunHints } from './runHints'
 import type { ProblemItem } from '../problems/problemView'
 
 const item = (extra: Partial<ProblemItem>): ProblemItem => ({
-  severity: 'warning', code: '字下げ', title: 't', line: 1, col: 1, endLine: 1, endCol: 2, ...extra,
+  severity: 'warning', title: 't', line: 1, col: 1, endLine: 1, endCol: 2, ...extra,
 })
 const hint = item({ runtimeMatch: "'Dog' object has no attribute 'bark'" })
 

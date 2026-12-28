@@ -7,7 +7,6 @@ export function toMissingCallProblems(warnings: readonly MissingCallWarning[]): 
     const call = `「${w.name}()」のように「()」をつけて呼び出`
     const base = {
       severity: 'warning' as const,
-      code: '呼び出し',
       line: w.line,
       col: w.col,
       endLine: w.line,

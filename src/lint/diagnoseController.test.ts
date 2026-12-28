@@ -180,7 +180,7 @@ describe('getProblemsBeforeRun', () => {
     await flush()
     const problems = await lint.getProblemsBeforeRun()
     expect(problems).toHaveLength(2)
-    expect(problems[1]).toMatchObject({ severity: 'error', code: '文法' })
+    expect(problems[1]).toMatchObject({ severity: 'error', errorType: 'SyntaxError' })
   })
 
   it('検査できなかったときは空（実行は止めない）', async () => {

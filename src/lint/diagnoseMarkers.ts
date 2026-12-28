@@ -35,7 +35,9 @@ interface Described {
 // 原因（reason）は長くなるのでホバーには含めず、問題カードにだけ出す
 export function buildDiagnosticMessage(d: Diagnostic, lines: readonly string[] = []): string {
   const { description, hint } = describe(d, lines)
-  const message = hint ? `${description}\n${hint}` : description
+  // ホバーにもカードと同じく、エラー名を先頭に付ける（確実なエラーは本文に名前が無い）
+  const title = d.kind === 'runtime_error' ? `${d.errorType}: ${description}` : description
+  const message = hint ? `${title}\n${hint}` : title
   return d.kind === 'rule' ? `${RULE_NOTE}\n${message}` : message
 }
 
@@ -118,14 +120,21 @@ function spanOf(d: Diagnostic, lines: readonly string[]): Pick<Diagnostic, 'line
   return found ? { line, col: found.start + 1, endLine: line, endCol: found.end + 1 } : { line, col, endLine, endCol }
 }
 
-const BADGES: Record<Diagnostic['kind'], string> = {
-  syntax: '文法',
-  undefined_name: '名前',
-  unused_comparison: '比較',
-  call_arguments: '引数',
-  rule: 'Narapy規則違反',
-  runtime_error: '実行',
-  misplaced_def: '字下げ',
+// Python で実行したときのエラー名。警告と Narapy 規則には付けない
+function errorTypeOf(d: Diagnostic): string | undefined {
+  if (d.severity !== 'error' || d.kind === 'rule') return undefined
+  switch (d.kind) {
+    case 'syntax':
+      return d.errorType ?? 'SyntaxError'
+    case 'runtime_error':
+      return d.errorType
+    case 'undefined_name':
+      return 'NameError'
+    case 'call_arguments':
+      return 'TypeError'
+    default:
+      return undefined
+  }
 }
 
 function describeForCard(d: Diagnostic, lines: readonly string[]): Omit<Described, 'description'> & { title: string } {
@@ -138,7 +147,7 @@ function describeForCard(d: Diagnostic, lines: readonly string[]): Omit<Describe
 export function toProblemItems(diagnostics: readonly Diagnostic[], lines: readonly string[] = []): ProblemItem[] {
   return diagnostics.map(d => ({
     severity: d.severity,
-    code: d.kind === 'rule' && d.severity === 'warning' ? 'Narapy規則提案' : BADGES[d.kind],
+    errorType: errorTypeOf(d),
     ...(d.kind === 'rule' ? { isRule: true } : {}),
     ...describeForCard(d, lines),
     ...spanOf(d, lines),

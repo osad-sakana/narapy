@@ -55,5 +55,5 @@ export function describeRuntime(d: Diagnostic): Described {
   const build = ERRORS[d.code ?? '']
   if (!build) return { description: `実行すると ${d.errorType ?? 'エラー'} になります。` }
   const described = build(d.params ?? {})
-  return { ...described, description: `${described.description}実行すると ${d.errorType} になります。` }
+  return described
 }

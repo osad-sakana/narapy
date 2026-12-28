@@ -2,7 +2,7 @@ import { toProblemItems } from '../lint/diagnoseMarkers'
 import type { Diagnostic } from '../lint/diagnoseResult'
 import { toMissingCallProblems } from '../lint/missingCallProblems'
 import { translatePythonError } from '../runner/errorTranslator'
-import type { ProblemItem } from '../problems/problemView'
+import { badgeLabel, type BadgeLabel, type ProblemItem } from '../problems/problemView'
 import { CERTAIN_SAMPLES, RULE_SAMPLES, RUNTIME_SAMPLES } from './samples'
 
 // 一覧はこの順に並べる（Python のエラー → 警告 → Narapy 規則）
@@ -16,7 +16,8 @@ export interface CatalogEntry {
   readonly category: Category
   // 画面のカードと同じ色。error=実行できない（実行時エラーは止まる）/ warning=黄 / info=青
   readonly tone: 'error' | 'warning' | 'info'
-  readonly badge: string
+  readonly badge: BadgeLabel
+  readonly errorType?: string
   readonly title: string
   readonly reason?: string
   readonly hint?: string
@@ -27,7 +28,7 @@ const MISPLACED_PLACES = ['in_method', 'outside_class', 'in_function'] as const
 
 function fromItem(category: Category, item: ProblemItem): CatalogEntry {
   const tone = item.isRule && item.severity === 'warning' ? 'info' : item.severity
-  return { category, tone, badge: item.code, title: item.title, reason: item.reason, hint: item.hint }
+  return { category, tone, badge: badgeLabel(item), errorType: item.errorType, title: item.title, reason: item.reason, hint: item.hint }
 }
 
 function fromDiagnostics(category: Category, diagnostics: readonly Diagnostic[]): CatalogEntry[] {
@@ -76,7 +77,7 @@ function runtimeEntries(): CatalogEntry[] {
     const translated = translatePythonError(raw)
     if (!translated) return []
     const { errorType, description, reason, hint } = translated
-    return [{ category: '実行時エラー' as const, tone: 'error' as const, badge: errorType, title: description, reason, hint }]
+    return [{ category: '実行時エラー' as const, tone: 'error' as const, badge: 'エラー' as const, errorType, title: description, reason, hint }]
   })
 }
 
@@ -93,7 +94,7 @@ export function searchCatalog(
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   return entries.filter(entry => {
     if (category !== null && entry.category !== category) return false
-    const text = [entry.category, entry.badge, entry.title, entry.reason, entry.hint].join('\n').toLowerCase()
+    const text = [entry.category, entry.badge, entry.errorType, entry.title, entry.reason, entry.hint].join('\n').toLowerCase()
     return words.every(word => text.includes(word))
   })
 }

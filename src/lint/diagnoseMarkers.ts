@@ -2,6 +2,8 @@ import { translateErrorMessage } from '../runner/errorTranslator'
 import { findErrorReason } from '../runner/errorReasons'
 import { findMissingDefSpace } from '../runner/missingDefSpace'
 import type { Diagnostic } from './diagnoseResult'
+import { caseOnlyAdvice, syntaxAdvice } from '../problems/syntaxAdvice'
+import { describeMisplacedDef } from './describeMisplacedDef'
 import type { LintMarker } from './markers'
 import type { ProblemItem } from '../problems/problemView'
 
@@ -19,21 +21,35 @@ interface Described {
   description: string
   reason?: string
   hint?: string
+  reference?: number
+  showIndent?: boolean
+  runtimeMatch?: string
+  fix?: ProblemItem['fix']
 }
 
 // マーカーは Markdown を描画しないので、記号は「」で囲む。1 行目が何が、2 行目がどう直すか。
 // 原因（reason）は長くなるのでホバーには含めず、問題カードにだけ出す
-export function buildDiagnosticMessage(d: Diagnostic): string {
-  const { description, hint } = describe(d)
+export function buildDiagnosticMessage(d: Diagnostic, lines: readonly string[] = []): string {
+  const { description, hint } = describe(d, lines)
   return hint ? `${description}\n${hint}` : description
 }
 
-function describe(d: Diagnostic): Described {
+function describeSyntax(d: Diagnostic, lines: readonly string[]): Described {
+  const errorType = d.errorType ?? 'SyntaxError'
+  const msg = d.msg ?? ''
+  const translated = translateErrorMessage(errorType, msg, d.sourceLine) ?? FALLBACK_SYNTAX
+  const advice = syntaxAdvice({ errorType, msg, line: d.line, lines, column: d.col - 1 })
+  return advice ? { ...translated, ...advice } : translated
+}
+
+function describe(d: Diagnostic, lines: readonly string[]): Described {
   switch (d.kind) {
     case 'syntax':
-      return translateErrorMessage(d.errorType ?? 'SyntaxError', d.msg ?? '', d.sourceLine) ?? FALLBACK_SYNTAX
+      return describeSyntax(d, lines)
     case 'undefined_name': {
       const name = d.name ?? ''
+      const caseOnly = caseOnlyAdvice(name, d.suggestion)
+      if (caseOnly) return caseOnly
       return {
         description: `「${name}」という名前が、まだ定義されていません。`,
         reason: findErrorReason('NameError', `name '${name}' is not defined`) ?? undefined,
@@ -42,6 +58,8 @@ function describe(d: Diagnostic): Described {
           : `綴りを見直すか、使う前に「${name} = ...」と書いて定義してみてください。`,
       }
     }
+    case 'misplaced_def':
+      return describeMisplacedDef(d)
     case 'call_arguments':
       return describeCallArguments(d)
     case 'unused_comparison':
@@ -74,8 +92,16 @@ function describeCallArguments(d: Diagnostic): Described {
 }
 
 // Python が指すのは行末のコロンなどなので、def のスペース忘れは書き間違えた部分を指し直す
-function spanOf(d: Diagnostic): Pick<Diagnostic, 'line' | 'col' | 'endLine' | 'endCol'> {
+// : 忘れは、コメントがあるとコメントを指されるので、コードの末尾を指し直す
+function spanOf(d: Diagnostic, lines: readonly string[]): Pick<Diagnostic, 'line' | 'col' | 'endLine' | 'endCol'> {
   const { line, col, endLine, endCol } = d
+  const { fix, showIndent } = d.kind === 'syntax' ? describe(d, lines) : { fix: undefined, showIndent: false }
+  if (fix) return { line, col: fix.start, endLine: line, endCol: fix.start + 1 }
+  // 字下げのエラーは行末などを指されるので、行頭の空白を指し直す
+  if (showIndent) {
+    const width = lines[line - 1]?.match(/^[ \t]*/)?.[0].length ?? 0
+    return { line, col: 1, endLine: line, endCol: Math.max(width, 1) + 1 }
+  }
   const found = d.sourceLine === undefined ? null : findMissingDefSpace(d.msg ?? '', d.sourceLine)
   return found ? { line, col: found.start + 1, endLine: line, endCol: found.end + 1 } : { line, col, endLine, endCol }
 }
@@ -85,30 +111,35 @@ const BADGES: Record<Diagnostic['kind'], string> = {
   undefined_name: '名前',
   unused_comparison: '比較',
   call_arguments: '引数',
+  misplaced_def: '字下げ',
 }
 
-function describeForCard(d: Diagnostic): { title: string; reason?: string; hint?: string } {
-  const { description, reason, hint } = describe(d)
-  return { title: description, reason, hint }
+function describeForCard(d: Diagnostic, lines: readonly string[]): Omit<Described, 'description'> & { title: string } {
+  const { description, ...rest } = describe(d, lines)
+  return { title: description, ...rest }
 }
 
 // 実行ログ上の問題カード用。マーカーと同じ文言・位置を使う
-export function toProblemItems(diagnostics: readonly Diagnostic[]): ProblemItem[] {
+export function toProblemItems(diagnostics: readonly Diagnostic[], lines: readonly string[] = []): ProblemItem[] {
   return diagnostics.map(d => ({
     severity: d.severity,
     code: BADGES[d.kind],
-    ...describeForCard(d),
-    ...spanOf(d),
+    ...describeForCard(d, lines),
+    ...spanOf(d, lines),
   }))
 }
 
 // monaco を import しない純粋関数にするため、severity は呼び出し側から受け取る
-export function toDiagnoseMarkers(diagnostics: readonly Diagnostic[], severities: MarkerSeverities): LintMarker[] {
+export function toDiagnoseMarkers(
+  diagnostics: readonly Diagnostic[],
+  severities: MarkerSeverities,
+  lines: readonly string[] = [],
+): LintMarker[] {
   return diagnostics.map(d => {
-    const span = spanOf(d)
+    const span = spanOf(d, lines)
     return {
       severity: d.severity === 'error' ? severities.error : severities.warning,
-      message: buildDiagnosticMessage(d),
+      message: buildDiagnosticMessage(d, lines),
       startLineNumber: span.line,
       startColumn: span.col,
       endLineNumber: span.endLine,

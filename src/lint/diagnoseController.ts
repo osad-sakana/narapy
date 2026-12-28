@@ -25,9 +25,9 @@ export interface DiagnoseDeps {
 export interface DiagnoseController {
   // 講師モードの切替時に呼ぶ。ON なら全ファイルの波線を消し、OFF なら検査し直す
   onSuppressedChanged: () => void
-  // 実行前に最新のコードを検査し直し、実行を止めるべきエラー（severity が error のもの）を返す。
+  // 実行前に最新のコードを検査し直し、見つかった問題を返す。severity が error のものがあれば実行を止める。
   // 検査できなかったとき（Worker 未起動・失敗・講師モード）は空配列で、実行は止めない
-  getBlockingProblems: () => Promise<readonly ProblemItem[]>
+  getProblemsBeforeRun: () => Promise<readonly ProblemItem[]>
 }
 
 // 入力中の構文エラー・未定義の名前などを、実行せずに波線で知らせる
@@ -68,15 +68,10 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }
       }
       return []
     }
-    monaco.editor.setModelMarkers(
-      model,
-      MARKER_OWNER,
-      toDiagnoseMarkers(result.diagnostics, {
-        error: monaco.MarkerSeverity.Error,
-        warning: monaco.MarkerSeverity.Warning,
-      }),
-    )
-    const items = toProblemItems(result.diagnostics)
+    const lines = model.getValue().split(/\r?\n/)
+    const severities = { error: monaco.MarkerSeverity.Error, warning: monaco.MarkerSeverity.Warning }
+    monaco.editor.setModelMarkers(model, MARKER_OWNER, toDiagnoseMarkers(result.diagnostics, severities, lines))
+    const items = toProblemItems(result.diagnostics, lines)
     onProblems?.(items)
     return items
   }
@@ -106,11 +101,10 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }
   runNow()
 
   return {
-    async getBlockingProblems() {
+    getProblemsBeforeRun() {
       if (timer) clearTimeout(timer)
       timer = null
-      const items = await check()
-      return items.filter(item => item.severity === 'error')
+      return check()
     },
     onSuppressedChanged() {
       if (isSuppressed()) {

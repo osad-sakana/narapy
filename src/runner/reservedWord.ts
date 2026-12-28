@@ -46,6 +46,11 @@ const PARAM_KEYWORD = new RegExp(`(?:^|,)\\s*\\*{0,2}\\s*${KW}${NOT_BEFORE}\\s*(
 // 文字列リテラルの中身と # コメントを空白にする（長さは保つ）。
 // 1行だけを見るので、複数行の三重引用符の途中の行は扱えない（その場合は検出できず汎用翻訳に戻るだけ）
 export function stripStringsAndComments(line: string): string {
+  return maskStringsAndComments(line, ' ')
+}
+
+// 文字列の中身は stringFill で、コメントは空白で塗る。行末が文字列かどうかを知りたいときは空白以外を渡す
+export function maskStringsAndComments(line: string, stringFill: string): string {
   const out: string[] = []
   let i = 0
   while (i < line.length) {
@@ -61,7 +66,7 @@ export function stripStringsAndComments(line: string): string {
         j += line[j] === '\\' ? 2 : 1
       }
       const end = Math.min(j + quote.length, line.length)
-      out.push(' '.repeat(end - i))
+      out.push(stringFill.repeat(end - i))
       i = end
       continue
     }

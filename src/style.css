@@ -418,6 +418,8 @@
 .ex-line { display: flex; min-width: max-content; white-space: pre; }
 .ex-no { flex: none; width: 2.6rem; padding-right: 0.8rem; text-align: right; color: var(--color-muted); user-select: none; }
 .ex-dim { opacity: 0.55; }
+.ex-ref { background: color-mix(in srgb, var(--color-accent) 16%, transparent); }
+.ex-added { background: color-mix(in srgb, var(--color-accent) 35%, transparent); border-radius: 3px; font-weight: 700; }
 .ex-hl { background: color-mix(in srgb, var(--color-danger) 25%, transparent); border-radius: 3px; }
 .problem.warning .ex-hl { background: color-mix(in srgb, var(--color-warn) 25%, transparent); }
 .ex-ghost { visibility: hidden; }

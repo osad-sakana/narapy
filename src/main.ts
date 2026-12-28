@@ -319,7 +319,7 @@ const runner = initRunner(
   (json) => exerciseController.onGradeResult(json),
   layout.ensureLogPanelVisible,
   () => missingCallLint.getRunWarnings(),
-  () => diagnose.getBlockingProblems(),
+  () => diagnose.getProblemsBeforeRun(),
   async () => {
     if (autoFormatToggle.checked) await formatController.formatQuietly()
   },

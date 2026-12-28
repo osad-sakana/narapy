@@ -60,6 +60,7 @@ def _narapy_dg_syntax(error, lines):
         'endCol': end,
         'errorType': type(error).__name__,
         'msg': msg,
+        'sourceLine': line,
     }
 
 

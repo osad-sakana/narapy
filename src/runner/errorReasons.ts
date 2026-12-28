@@ -41,6 +41,15 @@ const REASONS: Record<string, readonly ReasonRule[]> = {
   ],
 }
 
+// 前後が __ の名前（__init__ など）
+const DUNDER_NAME = /^__(?=.*[^_])[\p{L}\p{N}_]+__$/u
+
+export function defWithoutSpaceReason(name: string): string {
+  const base = `「def」の後の半角スペースは、「def」と関数の名前を区切る印です。くっつけると Python は「def${name}」という 1 つの名前として読むので、関数の定義になりません。`
+  if (!DUNDER_NAME.test(name)) return base
+  return `${base}なお、「${name}」のように「__」（アンダースコア 2 つ）で前後を囲んだ名前は、Python が用意した特別な名前です。`
+}
+
 export function findErrorReason(errorType: string, message: string): string | null {
   const rule = REASONS[errorType]?.find(r => r.pattern.test(message))
   return rule?.reason ?? null

@@ -1,5 +1,6 @@
 import { translateErrorMessage } from '../runner/errorTranslator'
 import { findErrorReason } from '../runner/errorReasons'
+import { findMissingDefSpace } from '../runner/missingDefSpace'
 import type { Diagnostic } from './diagnoseResult'
 import type { LintMarker } from './markers'
 import type { ProblemItem } from '../problems/problemView'
@@ -30,7 +31,7 @@ export function buildDiagnosticMessage(d: Diagnostic): string {
 function describe(d: Diagnostic): Described {
   switch (d.kind) {
     case 'syntax':
-      return translateErrorMessage(d.errorType ?? 'SyntaxError', d.msg ?? '') ?? FALLBACK_SYNTAX
+      return translateErrorMessage(d.errorType ?? 'SyntaxError', d.msg ?? '', d.sourceLine) ?? FALLBACK_SYNTAX
     case 'undefined_name': {
       const name = d.name ?? ''
       return {
@@ -72,6 +73,13 @@ function describeCallArguments(d: Diagnostic): Described {
   }
 }
 
+// Python が指すのは行末のコロンなどなので、def のスペース忘れは書き間違えた部分を指し直す
+function spanOf(d: Diagnostic): Pick<Diagnostic, 'line' | 'col' | 'endLine' | 'endCol'> {
+  const { line, col, endLine, endCol } = d
+  const found = d.sourceLine === undefined ? null : findMissingDefSpace(d.msg ?? '', d.sourceLine)
+  return found ? { line, col: found.start + 1, endLine: line, endCol: found.end + 1 } : { line, col, endLine, endCol }
+}
+
 const BADGES: Record<Diagnostic['kind'], string> = {
   syntax: '文法',
   undefined_name: '名前',
@@ -90,21 +98,21 @@ export function toProblemItems(diagnostics: readonly Diagnostic[]): ProblemItem[
     severity: d.severity,
     code: BADGES[d.kind],
     ...describeForCard(d),
-    line: d.line,
-    col: d.col,
-    endLine: d.endLine,
-    endCol: d.endCol,
+    ...spanOf(d),
   }))
 }
 
 // monaco を import しない純粋関数にするため、severity は呼び出し側から受け取る
 export function toDiagnoseMarkers(diagnostics: readonly Diagnostic[], severities: MarkerSeverities): LintMarker[] {
-  return diagnostics.map(d => ({
-    severity: d.severity === 'error' ? severities.error : severities.warning,
-    message: buildDiagnosticMessage(d),
-    startLineNumber: d.line,
-    startColumn: d.col,
-    endLineNumber: d.endLine,
-    endColumn: d.endCol,
-  }))
+  return diagnostics.map(d => {
+    const span = spanOf(d)
+    return {
+      severity: d.severity === 'error' ? severities.error : severities.warning,
+      message: buildDiagnosticMessage(d),
+      startLineNumber: span.line,
+      startColumn: span.col,
+      endLineNumber: span.endLine,
+      endColumn: span.endCol,
+    }
+  })
 }

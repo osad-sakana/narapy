@@ -8,6 +8,8 @@ import ast as _ast, json as _json, sys as _sys
 # 「_」で始まるが、外から使ってよい名前（namedtuple と Enum）
 _NARAPY_RL_NAMEDTUPLE = ('_replace', '_asdict', '_fields', '_make', '_field_defaults', '_value_', '_name_', '_exit')
 _NARAPY_RL_SCOPES = (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)
+# 定数をまとめた自作ファイルは、import * で読んでよい
+_NARAPY_RL_STAR_MODULES = ('settings', 'config', 'constants')
 _NARAPY_RL_CONTAINERS = ('deque', 'defaultdict', 'Counter', 'OrderedDict')
 
 
@@ -181,7 +183,8 @@ def _narapy_rl_check_statements(ctx):
                 ctx.add(node.value, 'assign_none', name=mutator[0], method=mutator[1])
             _narapy_rl_check_attribute_none(ctx, node)
             _narapy_rl_check_result_none(ctx, node)
-        elif isinstance(node, _ast.ImportFrom) and any(a.name == '*' for a in node.names):
+        elif isinstance(node, _ast.ImportFrom) and any(a.name == '*' for a in node.names) \
+                and node.module not in _NARAPY_RL_STAR_MODULES:
             ctx.add(node, 'star_import', module=node.module or '.')
         elif isinstance(node, _ast.ExceptHandler) and node.type is None:
             ctx.add(node, 'bare_except')

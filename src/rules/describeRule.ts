@@ -23,7 +23,7 @@ const RULES: Record<string, (p: Params) => Described> = {
   private_access: p => ({
     description: `「_」で始まる「${p.name}」は、外から使わないようにするべきです。`,
     reason: '「_」で始まる名前は「クラスの中だけで使う」という約束です。',
-    hint: 'そのクラスに用意されたメソッドを使うか、必要ならクラスにメソッドを足してください。',
+    hint: 'そのクラスに用意されたメソッドを使うか、必要ならクラスにメソッドを足してください。外から使う値なら、名前の「_」を外してください。',
   }),
   private_import: p => ({
     description: `「${p.module}」の「${p.name}」は、import しないようにするべきです。`,

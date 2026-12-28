@@ -37,6 +37,12 @@ const TARGETS: Record<string, string> = {
 
 const jpTarget = (target: string): string => TARGETS[target] ?? target
 
+function integerHint(type: string): string {
+  if (type === 'str' || type === 'float') return `range() などには整数のみ渡せます。int() で変換してください。`
+  if (type === 'NoneType') return `None になっている変数に、整数が入るように直してください。`
+  return `range() などには整数のみ渡せます。要素の数が必要なら len() を使ってください。`
+}
+
 const ARGUMENT_HINT = '関数の定義と呼び出し箇所で、引数の数が合っているか確認してください。'
 
 interface Rule {
@@ -116,7 +122,10 @@ export const RULES: Record<string, Rule[]> = {
     {
       pattern: /'([<>]=?)' not supported between instances of '(\w+)' and '(\w+)'/,
       description: (op: string, left: string, right: string) => `${left} と ${right} は、「${op}」で比べられません。`,
-      hint: () => `「int(...)」などで型をそろえてください。input() の結果は文字列です。`,
+      hint: (_op: string, left: string, right: string) =>
+        left === 'str' || right === 'str'
+          ? `「int(...)」などで型をそろえてください。input() の結果は文字列です。`
+          : `比べる前に、両方が数や文字列になっているか確かめてください。`,
     },
     {
       pattern: /can only concatenate str \(not "(\w+)"\) to str/,
@@ -145,7 +154,7 @@ export const RULES: Record<string, Rule[]> = {
     {
       pattern: /'(\w+)' object cannot be interpreted as an integer/,
       description: (t) => `${jpType(t)} を整数として使おうとしました。`,
-      hint: () => `range() などには整数のみ渡せます。int() で変換してください。`,
+      hint: (t) => integerHint(t),
     },
     {
       pattern: /object of type '(\w+)' has no len\(\)/,

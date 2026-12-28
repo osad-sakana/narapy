@@ -89,7 +89,7 @@ const BADGES: Record<Diagnostic['kind'], string> = {
   undefined_name: '名前',
   unused_comparison: '比較',
   call_arguments: '引数',
-  rule: '規則',
+  rule: 'Narapy規則違反',
   runtime_error: '実行',
 }
 
@@ -103,7 +103,7 @@ function describeForCard(d: Diagnostic): { title: string; reason?: string; hint?
 export function toProblemItems(diagnostics: readonly Diagnostic[]): ProblemItem[] {
   return diagnostics.map(d => ({
     severity: d.severity,
-    code: d.kind === 'rule' && d.severity === 'warning' ? '提案' : BADGES[d.kind],
+    code: d.kind === 'rule' && d.severity === 'warning' ? 'Narapy規則提案' : BADGES[d.kind],
     ...(d.kind === 'rule' ? { isRule: true } : {}),
     ...describeForCard(d),
     line: d.line,

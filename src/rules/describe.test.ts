@@ -14,11 +14,11 @@ describe('Narapy 規則の表示', () => {
       rule('bool_name', 'error', { name: 'alive', suggestion: 'is_alive', target: 'variable' }),
       rule('multi_statement', 'warning'),
     ])
-    expect(error).toMatchObject({ code: '規則', isRule: true, severity: 'error' })
+    expect(error).toMatchObject({ code: 'Narapy規則違反', isRule: true, severity: 'error' })
     expect(error.title).toMatch(/べきです。$/)
     expect(error.hint).toContain('「alive」→「is_alive」')
     expect(error.reason).toContain('Python では動きます')
-    expect(warning).toMatchObject({ code: '提案', severity: 'warning' })
+    expect(warning).toMatchObject({ code: 'Narapy規則提案', severity: 'warning' })
     expect(warning.title).toMatch(/ほうがいいです。$/)
   })
 

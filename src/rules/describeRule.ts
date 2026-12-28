@@ -8,6 +8,9 @@ export interface Described {
 
 type Params = Readonly<Record<string, string>>
 
+// 変数名か a.b の形
+const PLAIN_NAME = /^[\p{L}\p{N}_]+(\.[\p{L}\p{N}_]+)*$/u
+
 // 違反の description は「〜するべきです。」、提案は「〜したほうがいいです。」で終える（issue #127）
 const RULES: Record<string, (p: Params) => Described> = {
   const_reassign: p => ({
@@ -33,12 +36,12 @@ const RULES: Record<string, (p: Params) => Described> = {
   dunder: p => ({
     description: `「${p.name}」のような「__」で囲んだ名前は、自分で作らないようにするべきです。`,
     reason: '「__名前__」は、Python が特別な意味で使うために取ってある名前です。',
-    hint: `「${p.suggestion}」のように、前後の「__」を外してください。`,
+    hint: p.suggestion
+      ? `「${p.suggestion}」のように、前後の「__」を外してください。`
+      : '前後の「__」を外した、別の名前に変えてください。',
   }),
   type_hint: p => ({
-    description: p.where === 'return'
-      ? `「${p.name}」は、型ヒントのとおり ${p.expected} を返すようにするべきです。`
-      : `「${p.name}」には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`,
+    description: typeHintDescription(p),
     reason: `ここは ${p.actual} の値です。型ヒントは、読む人との約束です。`,
     hint: '値を型ヒントに合わせるか、型ヒントの方を直してください。',
   }),
@@ -50,7 +53,10 @@ const RULES: Record<string, (p: Params) => Described> = {
   assign_none: p => ({
     description: `「${p.method}()」の結果は、代入しないようにするべきです。`,
     reason: `「${p.method}()」は「${p.name}」そのものを書き換えて、None を返します。`,
-    hint: `「${p.name}.${p.method}(...)」とだけ書いてください。`,
+    // name が式のときは、先に変数へ入れないと書き換えた結果が残らない
+    hint: !PLAIN_NAME.test(p.name)
+      ? `先に「${p.name}」を変数に入れて、次の行で「変数.${p.method}(...)」と書いてください。`
+      : `「${p.name}.${p.method}(...)」とだけ書いてください。`,
   }),
   stdlib_filename: p => ({
     description: `ファイル名「${p.name}.py」は、変えるべきです。`,
@@ -85,27 +91,50 @@ const RULES: Record<string, (p: Params) => Described> = {
   star_import: p => ({
     description: '「import *」は、使わないようにするべきです。',
     reason: 'どの名前がどこから来たのか分からなくなり、知らないうちに上書きされます。',
-    hint: p.module.startsWith('.')
-      ? `「from ${p.module} import 名前」と書いてください。`
-      : `「import ${p.module}」か「from ${p.module} import 名前」と書いてください。`,
+    hint: starImportHint(p),
   }),
   bool_name: p => ({
     description: p.target === 'function'
       ? `True / False を返す関数「${p.name}」の名前は、is_ / has_ / can_ / should_ で始めるべきです。`
       : `True / False を入れる「${p.name}」の名前は、is_ / has_ / can_ / should_ で始めるべきです。`,
     reason: '名前を読むだけで「はい・いいえ」の値だと分かります。',
-    hint: renameHint(p.name, p.suggestion),
+    hint: boolNameHint(p),
   }),
   negative_bool: p => ({
     description: `「${p.name}」は、否定の形でない名前にしたほうがいいです。`,
     reason: '「not」を付けて使うと二重の否定になり、読み違えます。',
-    hint: `「${p.suggestion}」のように、肯定の形にしてください。`,
+    hint: p.suggestion ? `「${p.suggestion}」のように、肯定の形にしてください。` : '肯定の形の、別の名前に変えてください。',
   }),
   multi_statement: () => ({
     description: '1 行には、文を 1 つだけ書いたほうがいいです。',
     reason: '1 行に詰め込むと、どこで何をしているか読み取りにくくなります。',
     hint: '改行して、次の行に書いてください。',
   }),
+}
+
+function typeHintDescription(p: Params): string {
+  if (p.where === 'return') return `「${p.name}」は、型ヒントのとおり ${p.expected} を返すようにするべきです。`
+  if (p.where === 'element') return `「${p.name}」の要素には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
+  return `「${p.name}」には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
+}
+
+function starImportHint(p: Params): string {
+  const fix = p.module.startsWith('.')
+    ? `「from ${p.module} import 名前」と書いてください。`
+    : `「import ${p.module}」か「from ${p.module} import 名前」と書いてください。`
+  if (!p.file) return fix
+  return `定数（大文字の名前）だけのファイルなら「import *」で読めます。「${p.file}」の ${p.line} 行目を直すか、${fix}`
+}
+
+// 名前だけでは状態か指示か分からないので、意味を添えて 2 つの案を出す
+function boolNameHint(p: Params): string {
+  // 関数の案は is_ だけ
+  if (p.target === 'function') return renameHint(p.name, p.suggestion)
+  const state = p.suggestion ? `状態を表すなら「${p.suggestion}」` : ''
+  const order = p.should ? `する・しないを指示するなら「${p.should}」` : ''
+  // 引数は指示のことが多い。片方がぶつかって残り 1 つでも、どの意味の案かを伝える
+  const choices = (p.target === 'argument' ? [order, state] : [state, order]).filter(Boolean)
+  return choices.length ? `${choices.join('、')}に変えてください。` : renameHint(p.name, '')
 }
 
 function renameHint(name: string, suggestion: string): string {

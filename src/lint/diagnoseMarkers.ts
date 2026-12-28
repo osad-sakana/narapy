@@ -42,7 +42,7 @@ export function buildDiagnosticMessage(d: Diagnostic, lines: readonly string[] =
 }
 
 // 文法エラーと区別できるようにする
-const RULE_NOTE = 'Narapy 規則（Python では動きます）'
+const RULE_NOTE = 'Narapy 規則'
 
 function describeSyntax(d: Diagnostic, lines: readonly string[]): Described {
   const errorType = d.errorType ?? 'SyntaxError'
@@ -139,8 +139,7 @@ function errorTypeOf(d: Diagnostic): string | undefined {
 
 function describeForCard(d: Diagnostic, lines: readonly string[]): Omit<Described, 'description'> & { title: string } {
   const { description, ...rest } = describe(d, lines)
-  if (d.kind !== 'rule') return { title: description, ...rest }
-  return { title: description, ...rest, reason: `Python では動きますが、Narapy 規則に反しています。${rest.reason ?? ''}` }
+  return { title: description, ...rest }
 }
 
 // 実行ログ上の問題カード用。マーカーと同じ文言・位置を使う

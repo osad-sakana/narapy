@@ -6,6 +6,7 @@ import ast as _ast
 _NARAPY_TY_CALLS = {
     'int': 'int', 'float': 'float', 'str': 'str', 'bool': 'bool', 'list': 'list', 'dict': 'dict',
     'set': 'set', 'tuple': 'tuple', 'len': 'int', 'input': 'str', 'isinstance': 'bool', 'sorted': 'list',
+    'any': 'bool', 'all': 'bool',
 }
 # 戻り値が None で、レシーバを書き換えるメソッド
 _NARAPY_TY_MUTATORS = {
@@ -43,6 +44,9 @@ def _narapy_ty_infer(node, types):
         if isinstance(node.func, _ast.Attribute) and node.func.attr in _NARAPY_TY_STR_PREDICATES \
                 and _narapy_ty_infer(node.func.value, types) == 'str':
             return 'bool'
+        if isinstance(node.func, _ast.Attribute) and node.func.attr in ('split', 'rsplit', 'splitlines') \
+                and _narapy_ty_infer(node.func.value, types) == 'str':
+            return 'list'
         return None
     if isinstance(node, _ast.UnaryOp):
         if isinstance(node.op, _ast.Not):
@@ -62,7 +66,12 @@ def _narapy_ty_infer(node, types):
         left, right = _narapy_ty_infer(node.left, types), _narapy_ty_infer(node.right, types)
         if left in ('int', 'float') and right in ('int', 'float'):
             return 'float' if isinstance(node.op, _ast.Div) or 'float' in (left, right) else 'int'
-        return 'str' if left == right == 'str' and isinstance(node.op, _ast.Add) else None
+        if isinstance(node.op, _ast.Mult):
+            # [0] * 5 のような繰り返し
+            repeated = {left, right} - {'int'}
+            if 'int' in (left, right) and len(repeated) == 1 and repeated <= {'list', 'str', 'tuple'}:
+                return repeated.pop()
+        return left if left == right and left in ('str', 'list') and isinstance(node.op, _ast.Add) else None
     return None
 
 

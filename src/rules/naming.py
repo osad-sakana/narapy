@@ -38,10 +38,16 @@ def _narapy_nm_pascal(name):
     return ''.join(p[:1].upper() + p[1:] for p in parts)
 
 
-def _narapy_nm_free(ctx, candidate):
+def _narapy_nm_free(ctx, candidate, attribute=False):
     # 直し方に出す名前が、別の名前とぶつからないときだけ返す
-    taken = candidate in ctx.all_names or candidate in _NARAPY_NM_BUILTINS or _keyword.iskeyword(candidate)
+    used = ctx.attribute_names if attribute else ctx.all_names
+    taken = candidate in used or candidate in _NARAPY_NM_BUILTINS or _keyword.iskeyword(candidate)
     return '' if taken or not candidate.isidentifier() else candidate
+
+
+def _narapy_nm_is_upper(name):
+    # 日本語の名前は、大文字の定数ではない
+    return name == name.upper() and any('A' <= c <= 'Z' for c in name)
 
 
 def _narapy_nm_needs_snake(name):
@@ -123,7 +129,8 @@ def _narapy_nm_check_case(ctx):
                 ctx.add(node, 'pascal_case', name=name, suggestion=_narapy_nm_free(ctx, _narapy_nm_pascal(name)))
         elif _narapy_nm_needs_snake(name) and name not in ctx.imported:
             seen.add(name)
-            ctx.add(node, 'snake_case', name=name, suggestion=_narapy_nm_free(ctx, _narapy_nm_snake(name)))
+            ctx.add(node, 'snake_case', name=name, suggestion=_narapy_nm_free(
+                ctx, _narapy_nm_snake(name), _narapy_nm_is_member(ctx, node)))
     for node in _ast.walk(ctx.tree):
         # self.myScore のような属性
         if isinstance(node, _ast.Attribute) and isinstance(node.ctx, _ast.Store) \
@@ -134,7 +141,8 @@ def _narapy_nm_check_case(ctx):
                 method = ctx.scope_of.get(id(method))
             if not _narapy_nm_overridable(ctx.scope_of.get(id(method))):
                 seen.add(node.attr)
-                ctx.add(node, 'snake_case', name=node.attr, suggestion=_narapy_nm_snake(node.attr))
+                ctx.add(node, 'snake_case', name=node.attr,
+                        suggestion=_narapy_nm_free(ctx, _narapy_nm_snake(node.attr), attribute=True))
 
 
 def _narapy_nm_check_shadow(ctx):
@@ -160,7 +168,8 @@ def _narapy_nm_check_dunder(ctx):
         if len(name) > 4 and name.startswith('__') and name.endswith('__') \
                 and name not in _NARAPY_NM_DUNDERS and name not in seen:
             seen.add(name)
-            ctx.add(node, 'dunder', name=name, suggestion=name.strip('_'))
+            ctx.add(node, 'dunder', name=name, suggestion=_narapy_nm_free(
+                ctx, name.strip('_'), isinstance(node, _ast.Attribute)))
 
 
 def _narapy_nm_returns(func):
@@ -175,6 +184,46 @@ def _narapy_nm_returns(func):
             found.append(node)
         stack.extend(_ast.iter_child_nodes(node))
     return found
+
+
+def _narapy_nm_is_bool_argument(arg, default):
+    if isinstance(arg.annotation, _ast.Name) and arg.annotation.id == 'bool':
+        return True
+    return arg.annotation is None and isinstance(default, _ast.Constant) and isinstance(default.value, bool)
+
+
+def _narapy_nm_bool_arguments(ctx):
+    for func in _ast.walk(ctx.tree):
+        if not isinstance(func, (_ast.FunctionDef, _ast.AsyncFunctionDef)) or _narapy_nm_fixed_args(ctx, func):
+            continue
+        args = func.args.posonlyargs + func.args.args
+        defaults = [None] * (len(args) - len(func.args.defaults)) + func.args.defaults
+        for arg, default in [*zip(args, defaults), *zip(func.args.kwonlyargs, func.args.kw_defaults)]:
+            if _narapy_nm_is_bool_argument(arg, default):
+                yield arg, arg.arg, 'argument'
+
+
+def _narapy_nm_unpacked_bools(ctx):
+    # alive, dead = True, False
+    for node in _ast.walk(ctx.tree):
+        if not (isinstance(node, _ast.Assign) and isinstance(node.value, _ast.Tuple)):
+            continue
+        for target in node.targets:
+            if isinstance(target, _ast.Tuple) and len(target.elts) == len(node.value.elts):
+                for name, value in zip(target.elts, node.value.elts):
+                    if isinstance(name, _ast.Name) and _narapy_ty_infer(value, ctx.types) == 'bool' \
+                            and ctx.bindings.get(name.id) == [None] \
+                            and not _narapy_nm_overridable(ctx.scope_of.get(id(node))):
+                        yield name, name.id, 'variable'
+
+
+def _narapy_nm_returns_bool(ctx, func):
+    returns = _narapy_nm_returns(func)
+    if not returns or any(r.value is None for r in returns):
+        return False
+    if isinstance(func.returns, _ast.Name) and func.returns.id == 'bool':
+        return True
+    return all(_narapy_ty_infer(r.value, ctx.types) == 'bool' for r in returns)
 
 
 def _narapy_nm_bool_candidates(ctx):
@@ -197,11 +246,21 @@ def _narapy_nm_bool_candidates(ctx):
         if all(_narapy_ty_infer(value, ctx.types) == 'bool' for _, value in found):
             yield found[0][0], name, 'variable'
     for node in _ast.walk(ctx.tree):
-        if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)) and not node.decorator_list \
-                and not _narapy_nm_overridable(ctx.scope_of.get(id(node))):
-            returns = _narapy_nm_returns(node)
-            if returns and all(r.value is not None and _narapy_ty_infer(r.value, ctx.types) == 'bool' for r in returns):
-                yield node, node.name, 'function'
+        if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)) \
+                and all(isinstance(d, _ast.Name) and d.id == 'property' for d in node.decorator_list) \
+                and not _narapy_nm_overridable(ctx.scope_of.get(id(node))) and _narapy_nm_returns_bool(ctx, node):
+            # property は値として読むので、直し方の文は変数と同じにする
+            yield node, node.name, 'variable' if node.decorator_list else 'function'
+    yield from _narapy_nm_bool_arguments(ctx)
+    yield from _narapy_nm_unpacked_bools(ctx)
+
+
+def _narapy_nm_is_member(ctx, node):
+    # self.x やメソッドのように、「名前.属性」の形で使うもの
+    if isinstance(node, _ast.Attribute):
+        return True
+    return isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.Name)) \
+        and isinstance(ctx.scope_of.get(id(node)), _ast.ClassDef)
 
 
 def _narapy_nm_check_bool(ctx):
@@ -217,11 +276,18 @@ def _narapy_nm_check_bool(ctx):
             # is_ を足すと不自然な名前になるので、案は出さない
             ctx.add(node, 'bool_name', name=name, target=target, suggestion='')
         elif not snake.startswith(_NARAPY_NM_BOOL_PREFIXES):
-            suggestion = f'IS_{bare}' if bare == bare.upper() else f'is_{snake}'
-            suggestion = name[:len(name) - len(bare)] + suggestion
-            ctx.add(node, 'bool_name', name=name, target=target, suggestion=_narapy_nm_free(ctx, suggestion))
-        elif _re.match(r'(is|has|can|should)_not_', snake):
+            member = _narapy_nm_is_member(ctx, node)
+
+            def candidate(prefix):
+                word = f'{prefix.upper()}_{bare}' if _narapy_nm_is_upper(bare) else f'{prefix}_{snake}'
+                return _narapy_nm_free(ctx, name[:len(name) - len(bare)] + word, member)
+
+            # 指示（するかどうか）なら should_ が自然なので、値の名前には両方の案を出す
+            ctx.add(node, 'bool_name', name=name, target=target, suggestion=candidate('is'),
+                    should='' if target == 'function' else candidate('should'))
+        elif _re.match(r'(is|has|can|should)_not_', snake) and not _narapy_nm_needs_snake(name):
             positive = snake.replace('_not_', '_', 1)
-            positive = positive.upper() if bare == bare.upper() else positive
+            positive = positive.upper() if _narapy_nm_is_upper(bare) else positive
             ctx.add(node, 'negative_bool', severity='warning', name=name,
-                    suggestion=name[:len(name) - len(bare)] + positive)
+                    suggestion=_narapy_nm_free(
+                        ctx, name[:len(name) - len(bare)] + positive, _narapy_nm_is_member(ctx, node)))

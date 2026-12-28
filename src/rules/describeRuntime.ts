@@ -3,6 +3,15 @@ import type { Described } from './describeRule'
 
 type Params = Readonly<Record<string, string>>
 
+// input() の結果が文字列だという話は、文字列が関わるときだけする
+const inputNote = (...types: string[]): string => (types.includes('str') ? 'input() の結果は文字列です。' : '')
+
+function rangeHint(type: string): string {
+  if (type === 'str' || type === 'float') return '「int(...)」で整数にしてから渡してください。'
+  if (type === 'NoneType') return 'None になっている変数に、整数が入るように直してください。'
+  return `要素の数だけ繰り返すなら「range(len(...))」、要素を順に使うなら「for x in 名前:」と書いてください。`
+}
+
 const ERRORS: Record<string, (p: Params) => Described> = {
   zero_division: () => ({
     description: '0 で割っています。',
@@ -12,12 +21,14 @@ const ERRORS: Record<string, (p: Params) => Described> = {
   type_operation: p => ({
     description: `${p.left} と ${p.right} は、「${p.op}」で計算できません。`,
     reason: '型の違う値どうしは、そのままでは計算できません。',
-    hint: '「int(...)」や「str(...)」で型をそろえてください。input() の結果は文字列です。',
+    hint: `「int(...)」や「str(...)」で型をそろえてください。${inputNote(p.left, p.right)}`,
   }),
   type_compare: p => ({
     description: `${p.left} と ${p.right} は、「${p.op}」で比べられません。`,
     reason: '大小を比べられるのは、同じ種類の値どうしです。',
-    hint: '「int(...)」などで型をそろえてください。',
+    hint: p.left === 'str' || p.right === 'str'
+      ? `「int(...)」などで型をそろえてください。${inputNote(p.left, p.right)}`
+      : '比べる前に、両方が数や文字列になっているか確かめてください。',
   }),
   index: p => ({
     description: `添字 ${p.index} は範囲の外です（長さは ${p.length}）。`,
@@ -51,8 +62,8 @@ const ERRORS: Record<string, (p: Params) => Described> = {
   }),
   range_type: p => ({
     description: `range() には、${p.type} を渡せません。`,
-    reason: 'range() に渡せるのは整数だけです。input() の結果は文字列です。',
-    hint: '「int(...)」で整数にしてから渡してください。',
+    reason: `range() に渡せるのは整数だけです。${inputNote(p.type)}`,
+    hint: rangeHint(p.type),
   }),
   unbound: p => ({
     description: `「${p.name}」は、この関数の中で代入する前に使われています。`,

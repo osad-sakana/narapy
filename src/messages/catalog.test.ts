@@ -16,7 +16,7 @@ describe('メッセージ一覧', () => {
   })
 
   it('実行時エラーの翻訳ルールはすべて例がある', () => {
-    const patterns = [...source('../runner/errorTranslator.ts').matchAll(/^ {6}pattern: \/(.+)\/,$/gm)]
+    const patterns = [...source('../runner/errorRules.ts').matchAll(/^ {6}pattern: \/(.+)\/,$/gm)]
       .map(m => new RegExp(m[1]))
     expect(patterns.length).toBeGreaterThan(50)
     const uncovered = patterns.filter(p => !RUNTIME_SAMPLES.some(([, message]) => p.test(message)))
@@ -28,6 +28,22 @@ describe('メッセージ一覧', () => {
     expect(entries.filter(e => !e.title || e.title.includes('まだ日本語で説明できません'))).toEqual([])
     expect(entries.filter(e => e.category === '実行時エラー')).toHaveLength(RUNTIME_SAMPLES.length + 1)
     expect(searchCatalog(entries, '予約語 class', '実行時エラー').length).toBeGreaterThan(0)
+  })
+
+  // エラー行を見て作る文言（issue #130）
+  it.each([
+    '大文字と小文字が違います',
+    '「else if」という書き方はできません',
+    '「else」には条件を書けません',
+    '最後に「:」がありません',
+    '「:」が足りない場所があります',
+    '半角スペースがありません',
+    '中身が、字下げされていません',
+    '字下げが、深すぎます',
+    'どの行ともそろっていません',
+    'タブと空白が混ざっています',
+  ])('エラー行を見る説明が載っている: %s', words => {
+    expect(buildCatalog().some(e => e.title.includes(words))).toBe(true)
   })
 
   it('Python のエラー、警告、Narapy 規則の順に分類ごとに並べる', () => {

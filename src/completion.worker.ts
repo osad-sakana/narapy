@@ -7,6 +7,8 @@ import diagnoseSource from './lint/diagnose.py?raw'
 import inferSource from './rules/infer.py?raw'
 import certainSource from './rules/certain.py?raw'
 import namingSource from './rules/naming.py?raw'
+import constantsSource from './rules/constants.py?raw'
+import hintsSource from './rules/hints.py?raw'
 import rulesSource from './rules/rules.py?raw'
 import misplacedDefSource from './lint/misplacedDef.py?raw'
 import nameMarksSource from './names/nameMarks.py?raw'
@@ -26,7 +28,9 @@ type PreloadMessage = { type: 'preload'; code: string; line: number }
 type FilesMessage = { type: 'files'; files: SourceFile[] }
 type LintMessage = { type: 'lint'; id: number; code: string }
 type NamesMessage = { type: 'names'; id: number; code: string }
-type DiagnoseMessage = { type: 'diagnose'; id: number; code: string; rulesOn: boolean; path: string }
+type DiagnoseMessage = {
+  type: 'diagnose'; id: number; code: string; rulesOn: boolean; path: string; files?: SourceFile[]
+}
 type TypesMessage = { type: 'types'; id: number; code: string }
 type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | TypesMessage | DiagnoseMessage | PreloadMessage | FilesMessage
 
@@ -128,6 +132,8 @@ async function init(): Promise<void> {
   py.runPython(inferSource)
   py.runPython(certainSource)
   py.runPython(namingSource)
+  py.runPython(constantsSource)
+  py.runPython(hintsSource)
   py.runPython(rulesSource)
   py.runPython(typeLabelsSource)
 
@@ -205,9 +211,13 @@ function isPreloadMessage(msg: InMessage): msg is PreloadMessage {
 const PROJECT_DIR = '/narapy_project'
 let writtenFiles: ReadonlySet<string> = new Set()
 
+function isSourceFiles(files: unknown): files is SourceFile[] {
+  return Array.isArray(files)
+    && files.every((f) => typeof f?.path === 'string' && typeof f.data === 'string' && isSafeSourcePath(f.path))
+}
+
 function isFilesMessage(msg: InMessage): msg is FilesMessage {
-  return msg.type === 'files' && Array.isArray(msg.files)
-    && msg.files.every((f) => typeof f?.path === 'string' && typeof f.data === 'string' && isSafeSourcePath(f.path))
+  return msg.type === 'files' && isSourceFiles(msg.files)
 }
 
 async function handleFiles({ files }: FilesMessage): Promise<void> {
@@ -298,17 +308,20 @@ async function handleTypes({ id, code }: TypesMessage): Promise<void> {
 function isDiagnoseMessage(msg: InMessage): msg is DiagnoseMessage {
   return msg.type === 'diagnose' && isValidId(msg.id) && typeof msg.code === 'string'
     && typeof msg.rulesOn === 'boolean' && typeof msg.path === 'string'
+    && (msg.files === undefined || isSourceFiles(msg.files))
 }
 
 // 入力中の構文チェック。compile / symtable / ast だけで、コードは実行しない
-async function handleDiagnose({ id, code, rulesOn, path }: DiagnoseMessage): Promise<void> {
+async function handleDiagnose({ id, code, rulesOn, path, files = [] }: DiagnoseMessage): Promise<void> {
   try {
     await getInit()
     if (!pyodide) throw new Error('pyodide not ready')
     pyodide.globals.set('_diagnose_src', code)
     pyodide.globals.set('_diagnose_rules_on', rulesOn)
     pyodide.globals.set('_diagnose_path', path)
-    const raw = pyodide.runPython('_narapy_check_source(_diagnose_src, _diagnose_rules_on, _diagnose_path)')
+    pyodide.globals.set('_diagnose_files', JSON.stringify(Object.fromEntries(files.map((f) => [f.path, f.data]))))
+    const raw = pyodide.runPython(
+      '_narapy_check_source(_diagnose_src, _diagnose_rules_on, _diagnose_path, _diagnose_files)')
     const result: unknown = typeof raw === 'string' ? JSON.parse(raw) : null
     self.postMessage({ type: 'diagnosed', id, result } satisfies OutMessage)
   } catch {

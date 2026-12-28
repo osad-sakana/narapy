@@ -1,11 +1,11 @@
-// Narapy 規則を有効にするかの保存。既定はオフ。
+// Narapy 規則を有効にするかの保存。既定はオン（オフにした人の選択は残す）。
 const STORAGE_KEY = 'narapy-rules-v1'
 
 export function loadRulesOn(): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'on'
+    return localStorage.getItem(STORAGE_KEY) !== 'off'
   } catch {
-    return false
+    return true
   }
 }
 

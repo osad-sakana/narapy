@@ -1,6 +1,9 @@
 import { type WorkerMessage, type RunFile, type RunPayload, type TurtleCommands } from '../types'
 import type { EditorInstance } from '../editor/index'
 import { appendLog, appendErrorBlock, clearLog, getLogText } from './log'
+import { findRunHint, keepRunHints } from './runHints'
+import type { RunHints } from './runHints'
+import type { ProblemItem } from '../problems/problemView'
 import { getValue } from '../editor/index'
 import { translatePythonError } from './errorTranslator'
 import { showFigureModal } from './figureModal'
@@ -61,7 +64,7 @@ export function initRunner(
   // 実行ログに出す警告（() の付け忘れなど）。採点は entryPath のファイルが対象で行番号が合わないため出さない
   getRunWarnings: () => readonly string[] = () => [],
   // 実行・ステップ実行の前に呼ぶ。文法エラーなど直すまで実行できない問題があれば、その件数ぶん返す
-  findBlockingProblems: () => Promise<readonly unknown[]> = () => Promise.resolve([]),
+  findProblems: () => Promise<readonly ProblemItem[]> = () => Promise.resolve([]),
   // 実行・ステップ実行の最初に呼ぶ（自動整形など）。終わってからエラー検査と実行に進む
   beforeRun: () => Promise<void> = () => Promise.resolve(),
 ): RunnerHandle {
@@ -272,7 +275,8 @@ export function initRunner(
         } else {
           const translated = translatePythonError(msg.payload)
           if (translated) {
-            appendErrorBlock({ ...translated, raw: msg.payload }, lastRunLines)
+            const known = findRunHint(runHints, lastRunLines.join('\n'), translated.rawMessage)
+            appendErrorBlock({ ...translated, raw: msg.payload, known }, known ? runHints.lines : lastRunLines)
           } else {
             appendLog(`[エラー] ${msg.payload}`, 'error')
           }
@@ -325,6 +329,8 @@ export function initRunner(
 
   // エラーカードに抜粋を出すため、直近に実行したコードの行を覚えておく
   let lastRunLines: readonly string[] = []
+  // 実行前の診断で見つけた原因。実行時エラーの説明に使う
+  let runHints: RunHints = { code: '', items: [], lines: [] }
 
   function startRun(mode: 'normal' | 'trace' | 'grade' = 'normal', gradeCode?: string, testCode?: string, entryPath?: string): void {
     if (running || pygameOpen || pygameConfirming) return
@@ -378,10 +384,12 @@ export function initRunner(
     checking = true
     beforeRun()
       .catch(() => undefined)
-      .then(() => findBlockingProblems())
-      .catch(() => [])
+      .then(() => findProblems())
+      .catch((): readonly ProblemItem[] => [])
       .then(problems => {
-        if (problems.length === 0) {
+        const source = getValue(editor)
+        runHints = keepRunHints(source.trim(), problems, source.split('\n'))
+        if (!problems.some(p => p.severity === 'error')) {
           startRun(mode)
           return
         }

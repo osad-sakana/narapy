@@ -1,4 +1,5 @@
-import { findMisusedReservedWord } from './reservedWord'
+import { extractErrorSourceLine, findMisusedReservedWord } from './reservedWord'
+import { describeMissingDefSpace, findMissingDefSpace } from './missingDefSpace'
 import { findErrorReason } from './errorReasons'
 
 export interface TranslatedError {
@@ -502,8 +503,11 @@ export interface TranslatedMessage {
 
 // 例外の種類とメッセージだけから日本語にする。入力中の構文チェックと、実行時のエラー表示で
 // 文言を共通にするため、トレースバックを持たない呼び出し側（リアルタイム診断）向けに切り出している。
-// ルールにない（または総括ルールだけに当たる）ときは null
-export function translateErrorMessage(errorType: string, message: string): TranslatedMessage | null {
+// ルールにない（または総括ルールだけに当たる）ときは null。
+// sourceLine はエラーの行。メッセージだけでは分からない誤り（def の後のスペース忘れ）の判定に使う
+export function translateErrorMessage(errorType: string, message: string, sourceLine?: string): TranslatedMessage | null {
+  const missingSpace = sourceLine === undefined ? null : missingDefSpaceMessage(errorType, message, sourceLine)
+  if (missingSpace) return missingSpace
   const rules = RULES[errorType]
   if (!rules) return null
   for (const rule of rules) {
@@ -520,6 +524,12 @@ export function translateErrorMessage(errorType: string, message: string): Trans
   return null
 }
 
+function missingDefSpaceMessage(errorType: string, message: string, sourceLine: string): TranslatedMessage | null {
+  if (errorType !== 'SyntaxError') return null
+  const found = findMissingDefSpace(message, sourceLine)
+  return found && describeMissingDefSpace(found.name)
+}
+
 export function translatePythonError(raw: string): TranslatedError | null {
   const header = findErrorHeader(raw)
   if (!header) return null
@@ -530,6 +540,10 @@ export function translatePythonError(raw: string): TranslatedError | null {
   const line = lineMatches.length > 0 ? parseInt(lineMatches[lineMatches.length - 1][1], 10) : null
 
   const { errorType, message } = header
+
+  const source = extractErrorSourceLine(raw)
+  const missingSpace = source === null ? null : missingDefSpaceMessage(errorType, message, source)
+  if (missingSpace) return { line, errorType, ...missingSpace, matched: true, rawMessage: message }
 
   if (errorType === 'SyntaxError' && message.trim() === 'invalid syntax') {
     const reserved = findMisusedReservedWord(raw)

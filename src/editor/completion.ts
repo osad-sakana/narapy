@@ -3,6 +3,7 @@ import { describeCompletion } from './completionLabel'
 import { describeOrigin } from './completionOrigin'
 import { lookupJaDoc } from './jaDocs'
 import type { CompletionWorkerOut, RawCompletion } from './completionMeta'
+import type { SourceFile } from '../lib/projectFiles'
 import { createFormatRequester } from '../format/requester'
 import type { FormatResult } from '../format/result'
 import { createLintRequester } from '../lint/requester'
@@ -11,6 +12,8 @@ import { createDiagnoseRequester, type DiagnoseOptions } from '../lint/diagnoseR
 import type { DiagnoseResult } from '../lint/diagnoseResult'
 import { createNameMarksRequester } from '../names/requester'
 import type { NameMarksResult } from '../names/result'
+import { createTypeLabelsRequester } from '../typeLabels/requester'
+import type { TypeLabelsResult } from '../typeLabels/result'
 
 type WorkerOut =
   | CompletionWorkerOut
@@ -20,6 +23,9 @@ type WorkerOut =
   | { type: 'lint_error'; id: number }
   | { type: 'names_done'; id: number; result: unknown }
   | { type: 'names_error'; id: number }
+  | { type: 'types_done'; id: number; result: unknown }
+  | { type: 'types_error'; id: number }
+  | { type: 'modules_loaded' }
   | { type: 'diagnosed'; id: number; result: unknown }
   | { type: 'diagnose_error'; id: number }
 
@@ -113,6 +119,12 @@ const AFTER_DOT = /\.\s*[\p{L}\p{N}_]*$/u
 let worker: Worker | null = null
 let workerReady = false
 let nextId = 0
+const moduleListeners = new Set<() => void>()
+
+// import されたパッケージを Worker が読み込み終えたら呼ぶ
+export function onModulesLoaded(listener: () => void): void {
+  moduleListeners.add(listener)
+}
 const pending = new Map<number, PendingEntry>()
 const queries = new Map<number, { resolve: (value: unknown) => void; timer: ReturnType<typeof setTimeout> }>()
 
@@ -146,7 +158,7 @@ export function queryWorker(
   return new Promise((resolve) => {
     const timer = setTimeout(() => settleQuery(id, null), QUERY_TIMEOUT_MS)
     queries.set(id, { resolve, timer })
-    getOrCreateWorker().postMessage({
+    postToWorker({
       type, id, code, line: position.lineNumber, col: position.column - 1,
     })
   })
@@ -159,7 +171,7 @@ const FORMAT_TIMEOUT_MS = 30_000
 const FORMAT_MAX_CHARS = 50_000
 const formatRequester = createFormatRequester({
   nextId: () => ++nextId,
-  post: (message) => getOrCreateWorker().postMessage(message),
+  post: (message) => postToWorker(message),
   timeoutMs: FORMAT_TIMEOUT_MS,
   maxChars: FORMAT_MAX_CHARS,
 })
@@ -168,7 +180,7 @@ const formatRequester = createFormatRequester({
 const LINT_TIMEOUT_MS = 5_000
 const lintRequester = createLintRequester({
   nextId: () => ++nextId,
-  post: (message) => getOrCreateWorker().postMessage(message),
+  post: (message) => postToWorker(message),
   timeoutMs: LINT_TIMEOUT_MS,
   maxChars: CODE_MAX_CHARS,
 })
@@ -177,7 +189,7 @@ const lintRequester = createLintRequester({
 const DIAGNOSE_TIMEOUT_MS = 5_000
 const diagnoseRequester = createDiagnoseRequester({
   nextId: () => ++nextId,
-  post: (message) => getOrCreateWorker().postMessage(message),
+  post: (message) => postToWorker(message),
   timeoutMs: DIAGNOSE_TIMEOUT_MS,
   maxChars: CODE_MAX_CHARS,
 })
@@ -186,10 +198,40 @@ const diagnoseRequester = createDiagnoseRequester({
 const NAMES_TIMEOUT_MS = 5_000
 const nameMarksRequester = createNameMarksRequester({
   nextId: () => ++nextId,
-  post: (message) => getOrCreateWorker().postMessage(message),
+  post: (message) => postToWorker(message),
   timeoutMs: NAMES_TIMEOUT_MS,
   maxChars: CODE_MAX_CHARS,
 })
+
+// 型の推論は jedi を使うので、初回の解析を見込んで長めに待つ
+const TYPES_TIMEOUT_MS = 10_000
+const typeLabelsRequester = createTypeLabelsRequester({
+  nextId: () => ++nextId,
+  post: (message) => postToWorker(message),
+  timeoutMs: TYPES_TIMEOUT_MS,
+  maxChars: CODE_MAX_CHARS,
+})
+
+let sourceFiles: () => readonly SourceFile[] = () => []
+// Worker に最後に送った内容。同じなら送り直さない
+let sentFiles = '[]'
+
+/** 別ファイルに分けた関数やクラスも推論できるように、エクスプローラーの .py を渡してもらう */
+export function setSourceFilesProvider(provider: () => readonly SourceFile[]): void {
+  sourceFiles = provider
+}
+
+// postMessage は順に届くので、要求の直前に送れば、その要求は新しいファイルで処理される
+function postToWorker(message: object): void {
+  const target = getOrCreateWorker()
+  const files = sourceFiles()
+  const serialized = JSON.stringify(files)
+  if (serialized !== sentFiles) {
+    sentFiles = serialized
+    target.postMessage({ type: 'files', files })
+  }
+  target.postMessage(message)
+}
 
 // pending エントリをタイマーごとキャンセルして静的候補で解決する
 function evictEntry(id: number): void {
@@ -208,9 +250,11 @@ function handleWorkerFailure(): void {
   lintRequester.failAll()
   diagnoseRequester.failAll()
   nameMarksRequester.failAll()
+  typeLabelsRequester.failAll()
   worker?.terminate()
   worker = null
   workerReady = false
+  sentFiles = '[]'
 }
 
 function getOrCreateWorker(): Worker {
@@ -227,6 +271,10 @@ function getOrCreateWorker(): Worker {
       workerReady = true
       return
     }
+    if (msg.type === 'modules_loaded') {
+      moduleListeners.forEach((listener) => listener())
+      return
+    }
     if (msg.type === 'query_result') {
       settleQuery(msg.id, msg.value)
       return
@@ -235,6 +283,7 @@ function getOrCreateWorker(): Worker {
     if (lintRequester.handle(msg)) return
     if (diagnoseRequester.handle(msg)) return
     if (nameMarksRequester.handle(msg)) return
+    if (typeLabelsRequester.handle(msg)) return
     const entry = pending.get(msg.id)
     if (!entry) return
     clearTimeout(entry.timer)
@@ -289,10 +338,14 @@ export function requestNameMarks(code: string): Promise<NameMarksResult> {
   return nameMarksRequester.request(code)
 }
 
+export function requestTypeLabels(code: string): Promise<TypeLabelsResult> {
+  return typeLabelsRequester.request(code)
+}
+
 // import が書かれたら、補完の要求を待たずにそのパッケージの読み込みを Worker に頼む
 export function preloadImports(code: string, cursorLine: number): void {
   if (code.length > CODE_MAX_CHARS) return
-  getOrCreateWorker().postMessage({ type: 'preload', code, line: cursorLine })
+  postToWorker({ type: 'preload', code, line: cursorLine })
 }
 
 export function registerPythonCompletion(): monaco.IDisposable {
@@ -349,7 +402,7 @@ export function registerPythonCompletion(): monaco.IDisposable {
           },
         })
 
-        getOrCreateWorker().postMessage({ type: 'complete', id, code, line, col })
+        postToWorker({ type: 'complete', id, code, line, col })
       })
     },
   })

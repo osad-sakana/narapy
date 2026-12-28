@@ -36,7 +36,6 @@ interface LineContext {
   readonly parent: Block | undefined
 }
 
-const BRACKETS = new Set(['(', ')', '[', ']', '{', '}'])
 const KEYWORDS_BEFORE_OPERAND = new Set([
   'return', 'in', 'and', 'or', 'not', 'if', 'elif', 'else', 'yield', 'lambda', 'await', 'while', 'assert', 'del', 'for', 'is',
 ])
@@ -209,8 +208,6 @@ function operatorSpan(ctx: LineContext, index: number): Span | null {
   const { tokens } = ctx
   const token = tokens[index]
   const { text } = token
-  if (BRACKETS.has(text)) return span(token, CONTEXT_MARKS.bracket)
-  if (text === ':') return token.bracket === 'index' ? span(token, CONTEXT_MARKS.bracket) : null
   if (text === '=') return span(token, equalsMark(token))
   if (text === '@') return span(token, index === 0 ? CONTEXT_MARKS.decorator : CONTEXT_MARKS.matmul)
   if (text === '|' && ctx.headWord === 'case') return span(token, CONTEXT_MARKS.caseOr)
@@ -220,20 +217,6 @@ function operatorSpan(ctx: LineContext, index: number): Span | null {
   }
   const mark = Object.hasOwn(OPERATOR_MARKS, text) ? OPERATOR_MARKS[text] : undefined
   return mark === undefined ? null : span(token, mark)
-}
-
-const EMPTY_PAIRS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' }
-
-/** 間に何もない () [] {} は、かっこ 2 つを 1 つの帯に見せる（Monaco は文字ごとに描くので、2 つのチップに join の印を付ける） */
-function emptyBracketSpans(tokens: readonly Token[], index: number): Span[] | null {
-  const open = tokens[index]
-  const close = tokens[index + 1]
-  if (close === undefined || close.type !== 'op' || EMPTY_PAIRS[open.text] !== close.text) return null
-  if (close.start !== open.end) return null
-  return [
-    { ...span(open, CONTEXT_MARKS.bracket), join: 'start' },
-    { ...span(close, CONTEXT_MARKS.bracket), join: 'end' },
-  ]
 }
 
 function lineSpans(ctx: LineContext): Span[] {
@@ -249,12 +232,6 @@ function lineSpans(ctx: LineContext): Span[] {
         if (call !== null) spans.push({ ...span(token, call), note: true })
       }
     } else if (token.type === 'op') {
-      const empty = emptyBracketSpans(ctx.tokens, index)
-      if (empty !== null) {
-        spans.push(...empty)
-        state.skip = index + 1
-        return
-      }
       const found = operatorSpan(ctx, index)
       if (found !== null) spans.push(found)
     }
@@ -313,7 +290,6 @@ function toChip(starts: readonly number[], found: Span): Chip | null {
     endColumn: found.end - starts[line] + 1,
     kind: found.mark.kind,
     label: found.mark.label,
-    ...(found.join === undefined ? {} : { join: found.join }),
     ...(found.note === undefined ? {} : { note: true as const }),
   }
 }

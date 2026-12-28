@@ -1,4 +1,4 @@
-export type DiagnosticKind = 'syntax' | 'undefined_name' | 'unused_comparison' | 'call_arguments' | 'rule' | 'runtime_error'
+export type DiagnosticKind = 'syntax' | 'undefined_name' | 'unused_comparison' | 'call_arguments' | 'misplaced_def' | 'rule' | 'runtime_error'
 
 export interface Diagnostic {
   readonly kind: DiagnosticKind
@@ -10,6 +10,7 @@ export interface Diagnostic {
   // syntax のとき
   readonly errorType?: string
   readonly msg?: string
+  readonly sourceLine?: string
   // undefined_name のとき
   readonly name?: string
   readonly suggestion?: string | null
@@ -21,6 +22,14 @@ export interface Diagnostic {
   // rule / runtime_error の種類と、文言に埋め込む値（errorType は runtime_error でも使う）
   readonly code?: string
   readonly params?: Readonly<Record<string, string>>
+  // misplaced_def のとき（name も使う）。className は place が in_function なら無い
+  readonly place?: 'in_method' | 'outside_class' | 'in_function'
+  readonly className?: string
+  readonly parentName?: string
+  readonly parentLine?: number
+  readonly useLine?: number
+  readonly currentIndent?: number
+  readonly expectedIndent?: number
 }
 
 // ok 以外は診断を出せない（または出さない）ケース。superseded は後続の要求に置き換わった古い要求で、
@@ -33,7 +42,7 @@ export type DiagnoseResult =
   | { status: 'timeout' }
   | { status: 'superseded' }
 
-const KINDS: readonly string[] = ['syntax', 'undefined_name', 'unused_comparison', 'call_arguments', 'rule', 'runtime_error']
+const KINDS: readonly string[] = ['syntax', 'undefined_name', 'unused_comparison', 'call_arguments', 'misplaced_def', 'rule', 'runtime_error']
 
 function isPositiveInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1
@@ -65,6 +74,19 @@ function parseCoded(d: Record<string, unknown>, base: Diagnostic): Diagnostic | 
   return typeof d.errorType === 'string' ? { ...coded, errorType: d.errorType } : null
 }
 
+const PLACES: readonly unknown[] = ['in_method', 'outside_class', 'in_function']
+
+function parseMisplacedDef(d: Record<string, unknown>, base: Diagnostic): Diagnostic | null {
+  const { name, place, className, parentName, parentLine, useLine, currentIndent, expectedIndent } = d
+  if (typeof name !== 'string' || typeof parentName !== 'string' || !PLACES.includes(place)) return null
+  if (!isPositiveInt(parentLine) || !isPositiveInt(useLine) || !isCount(currentIndent) || !isCount(expectedIndent)) return null
+  return {
+    ...base, name, parentName, parentLine, useLine, currentIndent, expectedIndent,
+    place: place as Diagnostic['place'],
+    className: typeof className === 'string' ? className : undefined,
+  }
+}
+
 function parseDiagnostic(value: unknown): Diagnostic | null {
   if (typeof value !== 'object' || value === null) return null
   const d = value as Record<string, unknown>
@@ -75,7 +97,8 @@ function parseDiagnostic(value: unknown): Diagnostic | null {
   const base = { kind: d.kind as DiagnosticKind, severity,line: d.line, col: d.col, endLine: d.endLine, endCol: d.endCol }
   if (d.kind === 'syntax') {
     if (typeof d.errorType !== 'string' || typeof d.msg !== 'string') return null
-    return { ...base, errorType: d.errorType, msg: d.msg }
+    const sourceLine = typeof d.sourceLine === 'string' ? d.sourceLine : undefined
+    return { ...base, errorType: d.errorType, msg: d.msg, sourceLine }
   }
   if (d.kind === 'undefined_name') {
     if (typeof d.name !== 'string') return null
@@ -84,6 +107,7 @@ function parseDiagnostic(value: unknown): Diagnostic | null {
   }
   if (d.kind === 'rule' || d.kind === 'runtime_error') return parseCoded(d, base)
   if (d.kind === 'call_arguments') return parseCallArguments(d, base)
+  if (d.kind === 'misplaced_def') return parseMisplacedDef(d, base)
   return base
 }
 

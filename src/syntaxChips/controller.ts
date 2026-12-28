@@ -2,8 +2,9 @@ import * as monaco from 'monaco-editor'
 import type { EditorInstance } from '../editor/index'
 import { initInputHint } from '../inputHint/widget'
 import { initNameUnderlines } from '../names/controller'
-import { avoidLabelOverlap } from './labelOverlap'
-import { highlightLayout } from './layout'
+import { initTypeLabels } from '../typeLabels/controller'
+import { layoutChipLabels } from './labelOverlap'
+import { highlightLayout, tallLines } from './layout'
 import { loadHighlightOn, saveHighlightOn } from './preferences'
 import { CHIP_LABELS, syntaxChips } from './scan'
 
@@ -42,7 +43,7 @@ function injectLabelStyles(): (label: string) => number | undefined {
 }
 
 /**
- * 構文のハイライト。予約語・記号・かっこにチップ（色の下地）と日本語のラベルを付け、
+ * 構文のハイライト。予約語・記号にチップ（色の下地）と日本語のラベルを付け、
  * 名前には下線を引く。チェックボックスで切り替え、状態は覚える（既定はオン）。
  */
 export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppressed }: SyntaxHighlightDeps): { refresh: () => void } {
@@ -54,11 +55,14 @@ export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppres
   const isActive = (): boolean => on && !isSuppressed() && getEditorPath().endsWith('.py')
   const underlines = initNameUnderlines({ editor, isActive })
   const inputHint = initInputHint({ editor, isActive })
+  const typeLabels = initTypeLabels({ editor, isActive })
 
   /** ラベルを置く余白のため、ハイライト中だけ行を高くする（フォントサイズにも追従） */
   const applyLayout = (): void => {
     const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
     editor.updateOptions(highlightLayout(isActive(), fontSize))
+    // ハイライト中は、かっこの色分けを消す（style.css）。.monaco-editor の class は Monaco が書き換えるので、外側に付ける
+    editor.getContainerDomNode().classList.toggle('narapy-syntax-on', isActive())
   }
 
   const renderChips = (): void => {
@@ -69,17 +73,23 @@ export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppres
     }
     const source = model.getValue()
     const fontSize = editor.getOption(monaco.editor.EditorOption.fontSize)
-    chipDecorations.set(
-      avoidLabelOverlap(source, syntaxChips(source), fontSize).map(({ line, startColumn, endColumn, kind, label, join, note }) => {
+    const chips = layoutChipLabels(source, syntaxChips(source), fontSize)
+    chipDecorations.set([
+      ...chips.map(({ line, startColumn, endColumn, kind, label, note, tier }) => {
         const index = labelIndexOf(label)
         const labelClass = index === undefined ? '' : ` narapy-lb narapy-lb-${index}`
-        const joinClass = join === undefined ? '' : ` narapy-chip-join-${join}`
+        const tierClass = tier === 0 ? '' : ` narapy-tier-${tier}`
         return {
           range: new monaco.Range(line, startColumn, line, endColumn),
-          options: { inlineClassName: `${note ? 'narapy-note' : 'narapy-chip'} narapy-chip-${kind}${labelClass}${joinClass}` },
+          options: { inlineClassName: `${note ? 'narapy-note' : 'narapy-chip'} narapy-chip-${kind}${labelClass}${tierClass}` },
         }
       }),
-    )
+      // 上の段を使う行だけ、行を高くする
+      ...tallLines(chips, fontSize).map(({ line, lineHeight }) => ({
+        range: new monaco.Range(line, 1, line, 1),
+        options: { lineHeight },
+      })),
+    ])
   }
 
   const schedule = (delayMs: number): void => {
@@ -92,6 +102,7 @@ export function initSyntaxHighlight({ editor, checkbox, getEditorPath, isSuppres
     renderChips()
     underlines.refresh()
     inputHint.refresh()
+    typeLabels.refresh()
   }
 
   checkbox.checked = on

@@ -60,6 +60,7 @@ def _narapy_dg_syntax(error, lines):
         'endCol': end,
         'errorType': type(error).__name__,
         'msg': msg,
+        'sourceLine': line,
     }
 
 
@@ -104,6 +105,15 @@ def _narapy_dg_bound_names(source, tree):
     return bound, referenced, star
 
 
+def _narapy_dg_similar(name, candidates):
+    # 大文字・小文字だけが違う名前を先に探す（Len や PRINT は類似度では見つからない）
+    others = [c for c in candidates if c != name]
+    same = [c for c in others if c.casefold() == name.casefold()]
+    if same:
+        return same if len(same) == 1 else []
+    return _difflib.get_close_matches(name, others, 1, 0.7)
+
+
 def _narapy_dg_undefined_names(source, tree, lines):
     try:
         bound, referenced, star = _narapy_dg_bound_names(source, tree)
@@ -123,7 +133,7 @@ def _narapy_dg_undefined_names(source, tree, lines):
     for node in _ast.walk(tree):
         if isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Load) and node.id in missing:
             line_no, start, end = _narapy_dg_node_span(node, lines)
-            matches = _difflib.get_close_matches(node.id, [c for c in candidates if c != node.id], 1, 0.7)
+            matches = _narapy_dg_similar(node.id, candidates)
             found.append({
                 'kind': 'undefined_name',
                 'severity': 'error',
@@ -254,6 +264,7 @@ def _narapy_diagnose(source):
             _narapy_dg_undefined_names(source, tree, lines)
             + _narapy_dg_unused_comparisons(tree, lines)
             + _narapy_dg_call_arguments(tree, lines)
+            + _narapy_md_find(tree, lines)
         )
         found.sort(key=lambda d: (d['line'], d['col']))
         return _narapy_dg_ok(found[:_NARAPY_DG_MAX_DIAGNOSTICS])

@@ -3,15 +3,15 @@ import type { StatementType } from './parse'
 // 意味（文の種類）で色分けする。Scratch のブロックと同じく塗りつぶしで描くので、
 // ライト／ダーク共通の色にする。実際の塗りは fillOf() で白に寄せた薄い色
 export const TYPE_COLORS: Readonly<Record<StatementType, string>> = {
-  if: '#ffb84d', elif: '#ffb84d', else: '#ffb84d',
-  for: '#ffab19', while: '#ffab19',
+  if: '#ff8c1a', elif: '#ff8c1a', else: '#ff8c1a',
+  for: '#14b8a6', while: '#14b8a6',
   def: '#5cb1d6',
-  method: '#4cbfe6',
+  method: '#5cb1d6',
   class: '#cf63cf',
   try: '#ff6680', except: '#ff6680', finally: '#ff6680',
-  with: '#59c059',
-  match: '#d65cd6', case: '#d65cd6',
-  assignment: '#ff8c1a',
+  with: '#9ca3af',
+  match: '#ff8c1a', case: '#ff8c1a',
+  assignment: '#e6c229',
   import: '#59c059',
   other: '#9966ff',
 }

@@ -25,8 +25,9 @@ function resolve(source: string): Result {
 /** 「行:文字=種類」の形にする（m = 書き換えられる値、f = 関数） */
 function marks(source: string): string[] {
   const lines = source.split('\n')
-  return (resolve(source).marks ?? []).map(
-    (mark) => `${mark.line}:${lines[mark.line - 1].slice(mark.col - 1, mark.endCol - 1)}=${mark.kind === 'mutable' ? 'm' : 'f'}`,
+  // 引数の下地はほかの印と重なるので、下の専用の describe で確かめる
+  return (resolve(source).marks ?? []).filter((mark) => mark.kind !== 'param').map(
+    (mark) => `${mark.line}:${lines[mark.line - 1].slice(mark.col - 1, mark.endCol - 1)}=${mark.kind === 'mutable' ? 'm' : mark.kind === 'module' ? 'M' : 'f'}`,
   )
 }
 
@@ -87,7 +88,7 @@ describe('関数（実線）', () => {
     expect(marks('def f():\n    pass\ndef f():\n    pass')).toEqual([])
   })
   it('クラス・import した名前には付けない', () => {
-    expect(marks('import os\nclass A: pass\nx = [os, A]')).toEqual([])
+    expect(marks('import os\nclass A: pass\nx = [os, A]')).toEqual(['1:os=M', '3:os=M'])
   })
   it('組み込み関数は実線', () => {
     expect(marks('print(len(xs))')).toEqual(['1:print=f', '1:len=f'])
@@ -100,7 +101,8 @@ describe('関数（実線）', () => {
   it('例外クラス・未定義の名前・import * があるときは付けない', () => {
     expect(marks('raise ValueError("x")')).toEqual([])
     expect(marks('foo(1)')).toEqual([])
-    expect(marks('from m import *\nprint(1)')).toEqual([])
+    expect(marks('from m import *\nprint(1)')).toEqual(['1:m=M'])
+    expect(marks('from m import x\nx = 1\nshow(x)')).toEqual(['1:m=M', '1:x=M'])
   })
   it('日本語の名前・文字列のあとでも列がずれない', () => {
     expect(marks('名前 = "あ"; x = 1\nx = 2')).toEqual(['1:x=m', '2:x=m'])
@@ -154,5 +156,40 @@ describe('構文エラー', () => {
   })
   it('完全に読めないときは syntax_error', () => {
     expect(resolve('(((').status).toBe('syntax_error')
+  })
+})
+
+describe('モジュール名（薄い下地）', () => {
+  it('import 文と使用箇所。別名も', () => {
+    expect(marks('import math\nmath.pi')).toEqual(['1:math=M', '2:math=M'])
+    expect(marks('import numpy as np\nnp.pi')).toEqual(['1:numpy=M', '1:np=M', '2:np=M'])
+    expect(marks('import os.path, sys')).toEqual(['1:os.path=M', '1:sys=M'])
+  })
+  it('from はモジュール名と、読み込んだ名前（別名と使用箇所も）', () => {
+    expect(marks('from turtle import Turtle\nTurtle()')).toEqual(['1:turtle=M', '1:Turtle=M', '2:Turtle=M'])
+    expect(marks('from .util import f as g, h\ng()')).toEqual(['1:util=M', '1:f=M', '1:g=M', '1:h=M', '2:g=M'])
+    expect(marks('from m import (\n    a,\n    b,\n)')).toEqual(['1:m=M', '2:a=M', '3:b=M'])
+  })
+  it('別の値を代入し直した名前の使用には付けない', () => {
+    expect(marks('import x\nx = 1\nshow(x)')).toEqual(['1:x=M'])
+  })
+})
+
+describe('関数の引数（薄い下地）', () => {
+  const params = (source: string): string[] => {
+    const lines = source.split('\n')
+    return (resolve(source).marks ?? []).filter((m) => m.kind === 'param')
+      .map((m) => `${m.line}:${lines[m.line - 1].slice(m.col - 1, m.endCol - 1)}`)
+  }
+
+  it('定義と、本体で使う箇所。型注釈は含めない', () => {
+    expect(params('def f(a: int, *b, c=1, **d):\n    return a, b, c, d'))
+      .toEqual(['1:a', '1:b', '1:c', '1:d', '2:a', '2:b', '2:c', '2:d'])
+  })
+  it('self / cls と、関数の外の同じ名前には付けない', () => {
+    expect(params('a = 1\ndef f(self, a):\n    pass\nshow(a)')).toEqual(['2:a'])
+  })
+  it('lambda と、内側の関数から使う引数', () => {
+    expect(params('def f(n):\n    return lambda x: x + n')).toEqual(['1:n', '2:x', '2:x', '2:n'])
   })
 })

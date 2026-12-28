@@ -163,7 +163,7 @@ describe('initDiagnose', () => {
   })
 })
 
-describe('getBlockingProblems', () => {
+describe('getProblemsBeforeRun', () => {
   const error = { kind: 'syntax', severity: 'error', line: 1, col: 1, endLine: 1, endCol: 3, errorType: 'SyntaxError', msg: "expected ':'" } as const
 
   beforeEach(() => {
@@ -174,26 +174,26 @@ describe('getBlockingProblems', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it('error の診断だけを返し、警告は止める理由にしない', async () => {
+  it('警告も含めて返す（実行を止めるかは呼び出し側が severity で決める）', async () => {
     requestLint.mockResolvedValue({ status: 'ok', diagnostics: [warning, error] })
     const { lint } = setup()
     await flush()
-    const blocking = await lint.getBlockingProblems()
-    expect(blocking).toHaveLength(1)
-    expect(blocking[0]).toMatchObject({ severity: 'error', code: '文法' })
+    const problems = await lint.getProblemsBeforeRun()
+    expect(problems).toHaveLength(2)
+    expect(problems[1]).toMatchObject({ severity: 'error', code: '文法' })
   })
 
   it('検査できなかったときは空（実行は止めない）', async () => {
     requestLint.mockResolvedValue({ status: 'unavailable' })
     const { lint } = setup()
     await flush()
-    expect(await lint.getBlockingProblems()).toEqual([])
+    expect(await lint.getProblemsBeforeRun()).toEqual([])
   })
 
   it('講師モードでは空', async () => {
     requestLint.mockResolvedValue({ status: 'ok', diagnostics: [error] })
     const { lint } = setup({ suppressed: true })
-    expect(await lint.getBlockingProblems()).toEqual([])
+    expect(await lint.getProblemsBeforeRun()).toEqual([])
   })
 })
 

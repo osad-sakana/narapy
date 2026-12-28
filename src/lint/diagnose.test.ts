@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { loadPyodide, type PyodideInterface } from 'pyodide'
+import { parseDiagnoseResult } from './diagnoseResult'
+import { toProblemItems } from './diagnoseMarkers'
 
 // 本番と同じ Pyodide(CPython 3.12) で Python 側の検出ロジックを検証する。
 let py: PyodideInterface
 
 // 本番の補完 Worker は、これらの Python を 1 つの Pyodide のグローバルへ順に読み込む。
 // 同じ名前の関数を定義すると後から読んだ方が先の動作を壊すので、本番と同じ順で読み込んで検証する
-const PYTHON_SOURCES = ['./missingCall.py', '../names/nameMarks.py', './diagnose.py',
+const PYTHON_SOURCES = ['./missingCall.py', '../names/nameMarks.py', './misplacedDef.py', './diagnose.py',
   '../rules/infer.py', '../rules/certain.py', '../rules/naming.py', '../rules/rules.py']
 
 beforeAll(async () => {
@@ -30,6 +32,7 @@ interface Diag {
   missing?: string[]
   expected?: number
   given?: number
+  sourceLine?: string
 }
 interface Result { status: string; diagnostics?: Diag[] }
 
@@ -115,6 +118,53 @@ describe('構文エラー', () => {
   })
 })
 
+describe('def の後のスペース忘れ', () => {
+  it('エラーの行の中身を返し、入力中の問題カードになる', () => {
+    const result = parseDiagnoseResult(diagnose('class A:\n    def__init__(self):\n        pass'))
+    expect(result?.status).toBe('ok')
+    const items = toProblemItems(result?.status === 'ok' ? result.diagnostics : [])
+    expect(items).toEqual([
+      expect.objectContaining({
+        title: '「def」と「__init__」の間に、半角スペースがありません。',
+        line: 2,
+        col: 5,
+        endLine: 2,
+        endCol: 16,
+      }),
+    ])
+    expect(items[0].reason).toContain('特別な名前')
+    expect(items[0].hint).toContain('def __init__(...):')
+  })
+
+  it.each(['defmain():\n    return 1', 'defmain(): print(1)', 'async defmain():\n    pass'])('%s', source => {
+    const result = parseDiagnoseResult(diagnose(source))
+    const items = toProblemItems(result?.status === 'ok' ? result.diagnostics : [])
+    expect(items[0].title).toContain('「def」と「main」の間')
+  })
+
+  it('普通の呼び出しは出さない', () => {
+    expect(diagnose('def default(x):\n    return x\ndefault(1)').diagnostics).toEqual([])
+  })
+})
+
+describe('コロン忘れのカード', () => {
+  it('コメントではなく、コードの末尾を指す', () => {
+    const source = 'for i in range(3)  # c\n    pass'
+    const result = parseDiagnoseResult(diagnose(source))
+    const [item] = toProblemItems(result?.status === 'ok' ? result.diagnostics : [], source.split('\n'))
+    expect(item).toMatchObject({ col: 17, endCol: 18, fix: { text: 'for i in range(3):  # c' } })
+  })
+})
+
+describe('字下げのカード', () => {
+  it('行頭の空白を指す', () => {
+    const source = 'if 1:\n        a = 1\n    b = 2'
+    const result = parseDiagnoseResult(diagnose(source))
+    const [item] = toProblemItems(result?.status === 'ok' ? result.diagnostics : [], source.split('\n'))
+    expect(item).toMatchObject({ line: 3, col: 1, endCol: 5, reference: 1, showIndent: true })
+  })
+})
+
 describe('未定義の名前', () => {
   it('綴りミスは候補つきで出す', () => {
     const r = diagnose('pritn("a")')
@@ -122,6 +172,13 @@ describe('未定義の名前', () => {
       { kind: 'undefined_name', severity: 'error', line: 1, col: 1, endLine: 1, endCol: 6, name: 'pritn', suggestion: 'print' },
     ])
   })
+
+  it.each([['Len([1])', 'len'], ['PRINT(1)', 'print'], ['x = true', 'True'], ['Total = 1\nprint(total)', 'Total']])(
+    '大文字・小文字だけの違いにも候補を出す: %s',
+    (source, suggestion) => {
+      expect(diagnose(source).diagnostics?.[0]).toMatchObject({ suggestion })
+    },
+  )
 
   it('似た名前がなければ候補なし', () => {
     expect(diagnose('zzzqqq').diagnostics?.[0]).toMatchObject({ name: 'zzzqqq', suggestion: null })

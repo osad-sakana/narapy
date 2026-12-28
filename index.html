@@ -209,41 +209,14 @@
                 </svg>
                 <span class="text-[11px] font-bold text-muted uppercase tracking-[0.08em] shrink-0 whitespace-nowrap">Python エディタ</span>
                 <span id="editorFileName" class="text-[11px] text-muted font-mono truncate">main.py</span>
-                <label
-                  class="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer shrink-0 whitespace-nowrap"
-                  title="予約語や記号に色と日本語の呼び名を付け、再代入される変数（点線）と関数（実線）に下線を引く"
-                >
-                  <input id="syntaxHighlightToggle" type="checkbox" class="accent-accent cursor-pointer" />
-                  構文をハイライト
-                </label>
-                <label
-                  class="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer shrink-0 whitespace-nowrap"
-                  title="実行するとき、コードを PEP8 に沿って自動で整形する"
-                >
-                  <input id="autoFormatToggle" type="checkbox" class="accent-accent cursor-pointer" />
-                  整形を自動化
-                </label>
-                <label
-                  class="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer shrink-0 whitespace-nowrap"
-                  title="関数を「()」なしで書いたときの警告（波線・カード）を出す"
-                >
-                  <input id="missingCallToggle" type="checkbox" class="accent-accent cursor-pointer" checked />
-                  「()」の警告
-                </label>
-                <label
-                  class="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer shrink-0 whitespace-nowrap"
-                  title="画面の幅より長い行を、折り返して全部見えるようにする"
-                >
-                  <input id="wordWrapToggle" type="checkbox" class="accent-accent cursor-pointer" />
-                  長い行を折り返す
-                </label>
-                <label
-                  class="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer shrink-0 whitespace-nowrap"
-                  title="PEP8 より厳しい書き方の約束を調べる。違反がある間は実行できない"
-                >
-                  <input id="narapyRulesToggle" type="checkbox" class="accent-accent cursor-pointer" />
-                  Narapy 規則
-                </label>
+                <button
+                  id="editorSettingsBtn"
+                  type="button"
+                  title="エディタの設定"
+                  aria-label="エディタの設定"
+                  aria-haspopup="dialog"
+                  class="w-6 h-6 flex items-center justify-center rounded text-muted hover:text-ink hover:bg-hover transition-colors cursor-pointer shrink-0"
+                ><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <!-- 講師モードON時のみ表示（src/instructor/ui.ts が hidden ⇄ flex を切替） -->
@@ -384,5 +357,40 @@
     </main>
 
     <script type="module" src="/src/main.ts"></script>
+    <!-- エディタの設定（src/editor/settingsDialog.ts が開閉する。各項目の動作は main.ts） -->
+    <dialog
+      id="editorSettings"
+      aria-labelledby="editorSettingsTitle"
+      class="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-line bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/70"
+    >
+      <div class="flex items-center justify-between px-5 py-3 border-b border-line">
+        <h2 id="editorSettingsTitle" class="text-sm font-bold">エディタの設定</h2>
+        <form method="dialog">
+          <button aria-label="閉じる" class="w-7 h-7 rounded text-muted hover:text-ink hover:bg-hover cursor-pointer">×</button>
+        </form>
+      </div>
+      <div class="p-3">
+        <label class="flex items-start gap-3 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
+          <input id="syntaxHighlightToggle" type="checkbox" class="accent-accent mt-1 cursor-pointer" />
+          <span><span class="block text-sm text-ink">構文をハイライト</span><span class="block text-xs text-muted">予約語や記号に色と日本語の呼び名を付け、再代入される変数（点線）と関数（実線）に下線を引く</span></span>
+        </label>
+        <label class="flex items-start gap-3 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
+          <input id="autoFormatToggle" type="checkbox" class="accent-accent mt-1 cursor-pointer" />
+          <span><span class="block text-sm text-ink">整形を自動化</span><span class="block text-xs text-muted">実行するとき、コードを PEP8 に沿って自動で整形する</span></span>
+        </label>
+        <label class="flex items-start gap-3 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
+          <input id="missingCallToggle" type="checkbox" class="accent-accent mt-1 cursor-pointer" checked />
+          <span><span class="block text-sm text-ink">「()」の警告</span><span class="block text-xs text-muted">関数を「()」なしで書いたときの警告（波線・カード）を出す</span></span>
+        </label>
+        <label class="flex items-start gap-3 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
+          <input id="wordWrapToggle" type="checkbox" class="accent-accent mt-1 cursor-pointer" />
+          <span><span class="block text-sm text-ink">長い行を折り返す</span><span class="block text-xs text-muted">画面の幅より長い行を、折り返して全部見えるようにする</span></span>
+        </label>
+        <label class="flex items-start gap-3 rounded-lg px-2 py-2 cursor-pointer hover:bg-hover">
+          <input id="narapyRulesToggle" type="checkbox" class="accent-accent mt-1 cursor-pointer" />
+          <span><span class="block text-sm text-ink">Narapy 規則</span><span class="block text-xs text-muted">PEP8 より厳しい書き方の約束を調べる。違反がある間は実行できない</span></span>
+        </label>
+      </div>
+    </dialog>
   </body>
 </html>

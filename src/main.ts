@@ -8,6 +8,7 @@ import { initFontSizeControls } from './editor/fontSize'
 import { loadWordWrapOn, saveWordWrapOn, wordWrapOption } from './editor/wordWrap'
 import { downloadNarapyProject, openNarapyFilePicker } from './fileio/index'
 import { createExplorer } from './explorer/ui'
+import { initEditorSettingsDialog } from './editor/settingsDialog'
 import { initAbout } from './about/index'
 import {
   initStore,
@@ -469,6 +470,7 @@ exportProjectBtn.addEventListener('click', async () => {
 })
 
 initAbout()
+initEditorSettingsDialog()
 
 // 新規プロジェクトの作成はプロジェクトバーの「新規」から行う (issue #86)
 initHamburgerMenu([

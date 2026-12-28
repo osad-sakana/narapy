@@ -58,8 +58,7 @@ describe('problemView', () => {
 })
 
 describe('badgeLabel', () => {
-  it('バッジは 5 種類にそろえる', () => {
-    expect(badgeLabel({ severity: 'error', beforeRun: true })).toBe('実行前エラー')
+  it('バッジは 4 種類にそろえる', () => {
     expect(badgeLabel({ severity: 'error' })).toBe('エラー')
     expect(badgeLabel({ severity: 'warning' })).toBe('警告')
     expect(badgeLabel({ severity: 'error', isRule: true })).toBe('Narapy規則違反')

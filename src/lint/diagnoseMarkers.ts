@@ -149,7 +149,6 @@ export function toProblemItems(diagnostics: readonly Diagnostic[], lines: readon
     severity: d.severity,
     errorType: errorTypeOf(d),
     ...(d.kind === 'rule' ? { isRule: true } : {}),
-    ...(d.kind === 'runtime_error' ? { beforeRun: true } : {}),
     ...describeForCard(d, lines),
     ...spanOf(d, lines),
   }))

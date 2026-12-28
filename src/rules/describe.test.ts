@@ -17,7 +17,7 @@ describe('Narapy 規則の表示', () => {
     expect(error).toMatchObject({ isRule: true, severity: 'error' })
     expect(error.title).toMatch(/べきです。$/)
     expect(error.hint).toContain('状態を表すなら「is_alive」')
-    expect(error.reason).toContain('Python では動きます')
+    expect(error.reason).toBe('名前を読むだけで「はい・いいえ」の値だと分かります。')
     expect(warning).toMatchObject({ isRule: true, severity: 'warning' })
     expect(warning.title).toMatch(/ほうがいいです。$/)
   })

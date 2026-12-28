@@ -139,8 +139,7 @@ function errorTypeOf(d: Diagnostic): string | undefined {
 
 function describeForCard(d: Diagnostic, lines: readonly string[]): Omit<Described, 'description'> & { title: string } {
   const { description, ...rest } = describe(d, lines)
-  if (d.kind !== 'rule') return { title: description, ...rest }
-  return { title: description, ...rest, reason: `Python では動きますが、Narapy 規則に反しています。${rest.reason ?? ''}` }
+  return { title: description, ...rest }
 }
 
 // 実行ログ上の問題カード用。マーカーと同じ文言・位置を使う

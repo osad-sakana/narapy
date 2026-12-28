@@ -61,7 +61,7 @@ describe('initMissingCallLint', () => {
     const onProblems = vi.fn()
     const { state, lint } = setup({ onProblems })
     await flush()
-    expect(onProblems).toHaveBeenLastCalledWith([expect.objectContaining({ severity: 'warning', code: '呼び出し', dismissable: true })])
+    expect(onProblems).toHaveBeenLastCalledWith([expect.objectContaining({ severity: 'warning', dismissable: true })])
     state.suppressed = true
     lint.onSuppressedChanged()
     expect(onProblems).toHaveBeenLastCalledWith([])

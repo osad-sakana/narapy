@@ -8,7 +8,7 @@ import { createFormatRequester } from '../format/requester'
 import type { FormatResult } from '../format/result'
 import { createLintRequester } from '../lint/requester'
 import type { LintResult } from '../lint/result'
-import { createDiagnoseRequester } from '../lint/diagnoseRequester'
+import { createDiagnoseRequester, type DiagnoseOptions } from '../lint/diagnoseRequester'
 import type { DiagnoseResult } from '../lint/diagnoseResult'
 import { createNameMarksRequester } from '../names/requester'
 import type { NameMarksResult } from '../names/result'
@@ -330,8 +330,8 @@ export function requestLint(code: string): Promise<LintResult> {
   return lintRequester.request(code)
 }
 
-export function requestDiagnose(code: string): Promise<DiagnoseResult> {
-  return diagnoseRequester.request(code)
+export function requestDiagnose(code: string, options?: DiagnoseOptions): Promise<DiagnoseResult> {
+  return diagnoseRequester.request(code, options)
 }
 
 export function requestNameMarks(code: string): Promise<NameMarksResult> {

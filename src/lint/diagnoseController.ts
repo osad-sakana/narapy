@@ -18,6 +18,8 @@ export interface DiagnoseDeps {
   readonly getEditorPath: () => string
   // 講師モードなど、診断を出さない状態か
   readonly isSuppressed: () => boolean
+  // Narapy 規則も調べるか
+  readonly isRulesOn?: () => boolean
   // 実行ログ上の問題カードを更新する。空配列なら問題なし（隠す）
   readonly onProblems?: (items: readonly ProblemItem[]) => void
 }
@@ -25,13 +27,15 @@ export interface DiagnoseDeps {
 export interface DiagnoseController {
   // 講師モードの切替時に呼ぶ。ON なら全ファイルの波線を消し、OFF なら検査し直す
   onSuppressedChanged: () => void
+  // Narapy 規則のオン・オフを切り替えたときに検査し直す
+  recheck: () => void
   // 実行前に最新のコードを検査し直し、見つかった問題を返す。severity が error のものがあれば実行を止める。
   // 検査できなかったとき（Worker 未起動・失敗・講師モード）は空配列で、実行は止めない
   getProblemsBeforeRun: () => Promise<readonly ProblemItem[]>
 }
 
 // 入力中の構文エラー・未定義の名前などを、実行せずに波線で知らせる
-export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }: DiagnoseDeps): DiagnoseController {
+export function initDiagnose({ editor, getEditorPath, isSuppressed, isRulesOn, onProblems }: DiagnoseDeps): DiagnoseController {
   let timer: ReturnType<typeof setTimeout> | null = null
   let retries = 0
 
@@ -49,7 +53,10 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }
     }
 
     const sentVersion = model.getVersionId()
-    const result = await requestDiagnose(model.getValue())
+    const result = await requestDiagnose(model.getValue(), {
+      rulesOn: isRulesOn?.() ?? false,
+      path: getEditorPath(),
+    })
     if (result.status === 'superseded') return []
 
     const decision = decideLintApply({
@@ -69,7 +76,11 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }
       return []
     }
     const lines = model.getValue().split(/\r?\n/)
-    const severities = { error: monaco.MarkerSeverity.Error, warning: monaco.MarkerSeverity.Warning }
+    const severities = {
+      error: monaco.MarkerSeverity.Error,
+      warning: monaco.MarkerSeverity.Warning,
+      info: monaco.MarkerSeverity.Info,
+    }
     monaco.editor.setModelMarkers(model, MARKER_OWNER, toDiagnoseMarkers(result.diagnostics, severities, lines))
     const items = toProblemItems(result.diagnostics, lines)
     onProblems?.(items)
@@ -101,6 +112,10 @@ export function initDiagnose({ editor, getEditorPath, isSuppressed, onProblems }
   runNow()
 
   return {
+    recheck() {
+      retries = 0
+      runNow()
+    },
     getProblemsBeforeRun() {
       if (timer) clearTimeout(timer)
       timer = null

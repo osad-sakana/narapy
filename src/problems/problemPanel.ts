@@ -56,16 +56,24 @@ function fixedExcerpt(view: ProblemView, fix: NonNullable<ProblemView['fix']>): 
   return box
 }
 
+// 「ZeroDivisionError: 内容」の形。エラー名は赤字
+export function buildTitle(title: string, errorType: string | undefined): HTMLElement {
+  const node = el('strong', 'problem-title')
+  if (errorType !== undefined) node.append(el('span', 'problem-type', errorType), ': ')
+  node.append(title)
+  return node
+}
+
 export function buildProblemCard(item: ProblemItem, lines: readonly string[], hooks: ProblemPanelHooks): HTMLElement {
   const view = problemView(item, lines)
-  const li = el('li', `problem ${view.severity}`)
+  const li = el('li', `problem ${view.tone}`)
 
   const head = el('div', 'problem-head')
-  const badge = el('button', 'problem-code', view.code)
+  const badge = el('button', 'problem-code', view.badge)
   badge.type = 'button'
   badge.title = 'この位置へ移る'
   badge.addEventListener('click', () => hooks.jump(item))
-  head.append(badge, el('strong', 'problem-title', view.title), el('span', 'problem-where', view.where))
+  head.append(badge, buildTitle(view.title, view.errorType), el('span', 'problem-where', view.where))
   if (item.dismissable && hooks.dismiss) {
     const dismiss = hooks.dismiss
     const button = el('button', 'problem-dismiss', 'この警告を表示しない')

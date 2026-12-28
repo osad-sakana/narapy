@@ -98,13 +98,13 @@ function wholeLineRange(text: string): { col: number; endCol: number } {
 }
 
 function toProblemItem(block: ErrorBlock, lines: readonly string[]): ProblemItem {
-  if (block.known) return { ...block.known, severity: 'error', code: block.errorType }
+  if (block.known) return { ...block.known, severity: 'error', errorType: block.errorType }
   const line = block.line ?? 0
   const range = wholeLineRange(lines[line - 1] ?? '')
   const { description, ...advice } = runtimeAdvice(block, lines) ?? { description: undefined }
   return {
     severity: 'error',
-    code: block.errorType,
+    errorType: block.errorType,
     title: description ?? block.description,
     reason: block.reason,
     hint: block.hint?.split('\n').join(' '),

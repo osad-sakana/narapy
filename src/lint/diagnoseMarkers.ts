@@ -2,6 +2,8 @@ import { translateErrorMessage } from '../runner/errorTranslator'
 import { findErrorReason } from '../runner/errorReasons'
 import { findMissingDefSpace } from '../runner/missingDefSpace'
 import type { Diagnostic } from './diagnoseResult'
+import { describeRule } from '../rules/describeRule'
+import { describeRuntime } from '../rules/describeRuntime'
 import { caseOnlyAdvice, syntaxAdvice } from '../problems/syntaxAdvice'
 import { describeMisplacedDef } from './describeMisplacedDef'
 import type { LintMarker } from './markers'
@@ -10,6 +12,8 @@ import type { ProblemItem } from '../problems/problemView'
 export interface MarkerSeverities {
   readonly error: number
   readonly warning: number
+  // Narapy 規則の提案
+  readonly info: number
 }
 
 const FALLBACK_SYNTAX: Described = {
@@ -31,8 +35,14 @@ interface Described {
 // 原因（reason）は長くなるのでホバーには含めず、問題カードにだけ出す
 export function buildDiagnosticMessage(d: Diagnostic, lines: readonly string[] = []): string {
   const { description, hint } = describe(d, lines)
-  return hint ? `${description}\n${hint}` : description
+  // 確実なエラーは本文にエラー名が無いので、ホバーでは先頭に付ける
+  const title = d.kind === 'runtime_error' ? `${d.errorType}: ${description}` : description
+  const message = hint ? `${title}\n${hint}` : title
+  return d.kind === 'rule' ? `${RULE_NOTE}\n${message}` : message
 }
+
+// 文法エラーと区別できるようにする
+const RULE_NOTE = 'Narapy 規則（Python では動きます）'
 
 function describeSyntax(d: Diagnostic, lines: readonly string[]): Described {
   const errorType = d.errorType ?? 'SyntaxError'
@@ -44,6 +54,10 @@ function describeSyntax(d: Diagnostic, lines: readonly string[]): Described {
 
 function describe(d: Diagnostic, lines: readonly string[]): Described {
   switch (d.kind) {
+    case 'rule':
+      return describeRule(d)
+    case 'runtime_error':
+      return describeRuntime(d)
     case 'syntax':
       return describeSyntax(d, lines)
     case 'undefined_name': {
@@ -106,27 +120,43 @@ function spanOf(d: Diagnostic, lines: readonly string[]): Pick<Diagnostic, 'line
   return found ? { line, col: found.start + 1, endLine: line, endCol: found.end + 1 } : { line, col, endLine, endCol }
 }
 
-const BADGES: Record<Diagnostic['kind'], string> = {
-  syntax: '文法',
-  undefined_name: '名前',
-  unused_comparison: '比較',
-  call_arguments: '引数',
-  misplaced_def: '字下げ',
+// Python で実行したときのエラー名。警告と Narapy 規則には付けない
+function errorTypeOf(d: Diagnostic): string | undefined {
+  if (d.severity !== 'error' || d.kind === 'rule') return undefined
+  switch (d.kind) {
+    case 'syntax':
+      return d.errorType ?? 'SyntaxError'
+    case 'runtime_error':
+      return d.errorType
+    case 'undefined_name':
+      return 'NameError'
+    case 'call_arguments':
+      return 'TypeError'
+    default:
+      return undefined
+  }
 }
 
 function describeForCard(d: Diagnostic, lines: readonly string[]): Omit<Described, 'description'> & { title: string } {
   const { description, ...rest } = describe(d, lines)
-  return { title: description, ...rest }
+  if (d.kind !== 'rule') return { title: description, ...rest }
+  return { title: description, ...rest, reason: `Python では動きますが、Narapy 規則に反しています。${rest.reason ?? ''}` }
 }
 
 // 実行ログ上の問題カード用。マーカーと同じ文言・位置を使う
 export function toProblemItems(diagnostics: readonly Diagnostic[], lines: readonly string[] = []): ProblemItem[] {
   return diagnostics.map(d => ({
     severity: d.severity,
-    code: BADGES[d.kind],
+    errorType: errorTypeOf(d),
+    ...(d.kind === 'rule' ? { isRule: true } : {}),
     ...describeForCard(d, lines),
     ...spanOf(d, lines),
   }))
+}
+
+function markerSeverity(d: Diagnostic, severities: MarkerSeverities): number {
+  if (d.severity === 'error') return severities.error
+  return d.kind === 'rule' ? severities.info : severities.warning
 }
 
 // monaco を import しない純粋関数にするため、severity は呼び出し側から受け取る
@@ -138,7 +168,7 @@ export function toDiagnoseMarkers(
   return diagnostics.map(d => {
     const span = spanOf(d, lines)
     return {
-      severity: d.severity === 'error' ? severities.error : severities.warning,
+      severity: markerSeverity(d, severities),
       message: buildDiagnosticMessage(d, lines),
       startLineNumber: span.line,
       startColumn: span.col,

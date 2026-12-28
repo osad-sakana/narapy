@@ -1,0 +1,119 @@
+import type { Diagnostic } from '../lint/diagnoseResult'
+
+export interface Described {
+  readonly description: string
+  readonly reason?: string
+  readonly hint?: string
+}
+
+type Params = Readonly<Record<string, string>>
+
+// 違反の description は「〜するべきです。」、提案は「〜したほうがいいです。」で終える（issue #127）
+const RULES: Record<string, (p: Params) => Described> = {
+  const_reassign: p => ({
+    description: `定数「${p.name}」は、代入し直さないようにするべきです。`,
+    reason: '大文字の名前は「最初に決めたら変えない値」という約束です。',
+    hint: '値を変えたいときは、小文字の名前の別の変数を使ってください。',
+  }),
+  const_mutate: p => ({
+    description: `定数「${p.name}」の中身は、変えないようにするべきです。`,
+    reason: '大文字の名前は「最初に決めたら変えない値」という約束です。',
+    hint: `中身を変えるなら「${p.name.toLowerCase()}」のような小文字の名前にするか、コピーしてから変えてください。`,
+  }),
+  private_access: p => ({
+    description: `「_」で始まる「${p.name}」は、外から使わないようにするべきです。`,
+    reason: '「_」で始まる名前は「クラスの中だけで使う」という約束です。',
+    hint: 'そのクラスに用意されたメソッドを使うか、必要ならクラスにメソッドを足してください。外から使う値なら、名前の「_」を外してください。',
+  }),
+  private_import: p => ({
+    description: `「${p.module}」の「${p.name}」は、import しないようにするべきです。`,
+    reason: '「_」で始まる名前は「そのファイルの中だけで使う」という約束です。',
+    hint: '「_」の付いていない関数や値を使ってください。',
+  }),
+  dunder: p => ({
+    description: `「${p.name}」のような「__」で囲んだ名前は、自分で作らないようにするべきです。`,
+    reason: '「__名前__」は、Python が特別な意味で使うために取ってある名前です。',
+    hint: `「${p.suggestion}」のように、前後の「__」を外してください。`,
+  }),
+  type_hint: p => ({
+    description: p.where === 'return'
+      ? `「${p.name}」は、型ヒントのとおり ${p.expected} を返すようにするべきです。`
+      : `「${p.name}」には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`,
+    reason: `ここは ${p.actual} の値です。型ヒントは、読む人との約束です。`,
+    hint: '値を型ヒントに合わせるか、型ヒントの方を直してください。',
+  }),
+  mutable_default: p => ({
+    description: `引数「${p.name}」の初期値は、None にするべきです。`,
+    reason: '初期値の list や dict は 1 つだけ作られ、呼び出しのたびに使い回されます。',
+    hint: `「${p.name}=None」にして、関数の中で「if ${p.name} is None:」のときに作ってください。`,
+  }),
+  assign_none: p => ({
+    description: `「${p.method}()」の結果は、代入しないようにするべきです。`,
+    reason: `「${p.method}()」は「${p.name}」そのものを書き換えて、None を返します。`,
+    hint: `「${p.name}.${p.method}(...)」とだけ書いてください。`,
+  }),
+  stdlib_filename: p => ({
+    description: `ファイル名「${p.name}.py」は、変えるべきです。`,
+    reason: `Python に「${p.name}」という標準モジュールがあり、import したときに取り違えます。`,
+    hint: `「my_${p.name}.py」のような名前に変えてください。`,
+  }),
+  snake_case: p => ({
+    description: `変数や関数の名前「${p.name}」は、snake_case にするべきです。`,
+    reason: 'Python では、小文字の単語を「_」でつなぐのが約束です。',
+    hint: renameHint(p.name, p.suggestion),
+  }),
+  pascal_case: p => ({
+    description: `クラスの名前「${p.name}」は、PascalCase にするべきです。`,
+    reason: 'Python では、クラス名の単語の頭を大文字にするのが約束です。',
+    hint: renameHint(p.name, p.suggestion),
+  }),
+  shadow_builtin: p => ({
+    description: `組み込みの名前「${p.name}」は、上書きしないようにするべきです。`,
+    reason: `上書きすると、Python がもともと持っている「${p.name}」が使えなくなります。`,
+    hint: renameHint(p.name, p.suggestion),
+  }),
+  compare_literal: p => ({
+    description: `「${p.op} ${p.value}」は、書かないようにするべきです。`,
+    reason: p.value === 'None' ? 'None かどうかは「is」で調べるのが約束です。' : 'True / False は、そのまま条件にできます。',
+    hint: p.suggestion ? `「${p.suggestion}」と書いてください。` : '比較をやめて、値をそのまま条件にするか「is」を使ってください。',
+  }),
+  bare_except: () => ({
+    description: '「except:」には、エラーの種類を書くべきです。',
+    reason: '種類を書かないと、書き間違いのエラーや停止の操作まで受け止めてしまいます。',
+    hint: '「except ValueError:」のように書いてください。',
+  }),
+  star_import: p => ({
+    description: '「import *」は、使わないようにするべきです。',
+    reason: 'どの名前がどこから来たのか分からなくなり、知らないうちに上書きされます。',
+    hint: p.module.startsWith('.')
+      ? `「from ${p.module} import 名前」と書いてください。`
+      : `「import ${p.module}」か「from ${p.module} import 名前」と書いてください。`,
+  }),
+  bool_name: p => ({
+    description: p.target === 'function'
+      ? `True / False を返す関数「${p.name}」の名前は、is_ / has_ / can_ / should_ で始めるべきです。`
+      : `True / False を入れる「${p.name}」の名前は、is_ / has_ / can_ / should_ で始めるべきです。`,
+    reason: '名前を読むだけで「はい・いいえ」の値だと分かります。',
+    hint: renameHint(p.name, p.suggestion),
+  }),
+  negative_bool: p => ({
+    description: `「${p.name}」は、否定の形でない名前にしたほうがいいです。`,
+    reason: '「not」を付けて使うと二重の否定になり、読み違えます。',
+    hint: `「${p.suggestion}」のように、肯定の形にしてください。`,
+  }),
+  multi_statement: () => ({
+    description: '1 行には、文を 1 つだけ書いたほうがいいです。',
+    reason: '1 行に詰め込むと、どこで何をしているか読み取りにくくなります。',
+    hint: '改行して、次の行に書いてください。',
+  }),
+}
+
+function renameHint(name: string, suggestion: string): string {
+  return suggestion ? `「${name}」→「${suggestion}」に変えてください。` : '別の名前に変えてください。'
+}
+
+export function describeRule(d: Diagnostic): Described {
+  const build = RULES[d.code ?? '']
+  if (!build) return { description: 'Narapy 規則に合わない書き方があります。' }
+  return build(d.params ?? {})
+}

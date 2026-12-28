@@ -102,12 +102,12 @@ describe('toDiagnoseMarkers', () => {
   it('位置と重大度を写す', () => {
     const d: Diagnostic = { kind: 'unused_comparison', severity: 'warning', ...pos }
     const e: Diagnostic = { kind: 'syntax', severity: 'error', ...pos, errorType: 'SyntaxError', msg: 'x' }
-    const markers = toDiagnoseMarkers([d, e], { error: 8, warning: 4 })
+    const markers = toDiagnoseMarkers([d, e], { error: 8, warning: 4, info: 2 })
     expect(markers.map(m => m.severity)).toEqual([4, 8])
     expect(markers[0]).toMatchObject({ startLineNumber: 2, startColumn: 3, endLineNumber: 2, endColumn: 8 })
   })
 
   it('空配列は空', () => {
-    expect(toDiagnoseMarkers([], { error: 8, warning: 4 })).toEqual([])
+    expect(toDiagnoseMarkers([], { error: 8, warning: 4, info: 2 })).toEqual([])
   })
 })

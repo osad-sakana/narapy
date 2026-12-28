@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- GitHub Pages ではヘッダーで CSP を設定できないため meta で代替。メタ CSP は frame-ancestors / sandbox / report-uri を使えない。
+         script-src 等の絞り込みは動作確認が済んだものだけ入れる（vite.config.ts の server.headers と同期すること） -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' cdn.jsdelivr.net; worker-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' fonts.googleapis.com; font-src 'self' fonts.gstatic.com data:; connect-src 'self' https: cdn.jsdelivr.net files.pythonhosted.org pypi.org; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'" />
+    <title>Narapy — メッセージ一覧</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=0xProto:ital,wght@0,400;0,700;1,400&family=BIZ+UDPGothic:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body class="bg-canvas text-ink min-h-screen flex flex-col font-sans">
+    <header class="flex items-center justify-between px-3 lg:px-4 py-2.5 gap-2 bg-panel border-b border-line shrink-0">
+      <div class="flex items-center gap-3">
+        <img src="/favicon.svg" alt="Narapy" class="w-7 h-7 select-none shrink-0" draggable="false" />
+        <h1 class="text-[15px] font-bold">メッセージ一覧</h1>
+      </div>
+      <a href="./index.html" class="text-xs text-muted hover:text-ink transition-colors whitespace-nowrap"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> エディタに戻る</a>
+    </header>
+
+    <main class="w-full max-w-3xl mx-auto p-3 lg:p-6 space-y-4">
+      <div class="flex flex-wrap gap-2">
+        <input
+          id="messageSearch"
+          type="search"
+          placeholder="検索（例: TypeError、定数、字下げ）"
+          aria-label="メッセージを検索"
+          class="flex-1 min-w-[14rem] text-sm bg-editor border border-line rounded-lg px-3 py-2 focus:outline-none focus:border-accent"
+        />
+        <select
+          id="messageCategory"
+          aria-label="分類"
+          class="text-sm bg-editor border border-line rounded-lg px-2 py-2"
+        >
+          <option value="">すべての分類</option>
+        </select>
+      </div>
+      <p id="messageCount" role="status" class="text-xs text-muted"></p>
+      <div id="messageList" class="space-y-6"></div>
+    </main>
+
+    <script type="module" src="/src/messages/index.ts"></script>
+  </body>
+</html>

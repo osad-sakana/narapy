@@ -20,10 +20,12 @@ _NARAPY_CE_COMPARES = {
     _ast.Gt: ('>', _operator.gt), _ast.GtE: ('>=', _operator.ge),
 }
 # 引数に渡しても中身を変えない組み込み。これ以外に渡した list / dict は忘れる
-_NARAPY_CE_PURE = ('print', 'len', 'sum', 'max', 'min', 'sorted', 'str', 'repr')
+_NARAPY_CE_PURE = ('print', 'len', 'sum', 'max', 'min', 'sorted', 'str', 'repr', 'divmod')
 # このうち、引数そのものを返さないもの（max などは別名になる）
-_NARAPY_CE_COPIES = ('print', 'len', 'sorted', 'str', 'repr')
+_NARAPY_CE_COPIES = ('print', 'len', 'sorted', 'str', 'repr', 'divmod')
 _NARAPY_CE_EXITS = ('exit', 'quit', '_exit', 'abort')
+_NARAPY_CE_NUMBERS = ('int', 'float', 'bool')
+_NARAPY_CE_SEQUENCES = ('str', 'list', 'tuple')
 
 
 class _NarapyCeStop(Exception):
@@ -53,6 +55,39 @@ def _narapy_ce_small(value):
     if isinstance(value, (str, list, tuple, dict)):
         return len(value) <= 1000
     return not isinstance(value, int) or abs(value) < 10 ** 12
+
+
+def _narapy_ce_mutable(value):
+    # 中身があとから変わりうる値か（list を入れた tuple も含む）
+    if value is None:
+        return False
+    return value.type in _NARAPY_CE_MUTABLE or value.type == 'tuple' and _narapy_ce_nested(value)
+
+
+def _narapy_ce_nested(value):
+    return value is not None and value.known and value.type in ('list', 'tuple') \
+        and any(_narapy_ce_mutable(e) for e in value.value)
+
+
+def _narapy_ce_sequence(symbol, left, right):
+    # 文字列・list・tuple の繰り返しと連結。長さが分かり、大きくならないときだけ値を追う
+    if not (left.known and right.known):
+        return None
+    if symbol == '*':
+        seq, count = (left, right) if right.type in ('int', 'bool') else (right, left)
+        if seq.type not in _NARAPY_CE_SEQUENCES or count.type not in ('int', 'bool') \
+                or count.value > 1000 or len(seq.value) * max(count.value, 0) > 1000:
+            return None
+        joined = seq.value * count.value
+    elif symbol == '+' and left.type == right.type and left.type in _NARAPY_CE_SEQUENCES \
+            and len(left.value) + len(right.value) <= 1000:
+        seq, joined = left, left.value + right.value
+    else:
+        return None
+    if seq.type != 'str' and any(_narapy_ce_mutable(e) for e in joined):
+        # 中の list は別の名前からも変えられるので、長さだけを覚える
+        joined = type(joined)(None for _ in joined)
+    return _NarapyCeValue(seq.type, joined, True)
 
 
 def _narapy_ce_is_exit(node):
@@ -201,8 +236,10 @@ class _NarapyCeRun:
         values = [self.eval(e) for e in node.elts]
         if any(isinstance(e, _ast.Starred) for e in node.elts):
             return _NarapyCeValue(type_name)
-        # 要素の値は使わず、長さだけを覚える
-        return _NarapyCeValue(type_name, build(None for _ in values), True)
+        # ほかの名前が指す list は後で変わりうるので、その場で書いた値だけを覚える
+        fresh = (_ast.List, _ast.Tuple, _ast.BinOp)
+        kept = (v if isinstance(e, fresh) or not _narapy_ce_mutable(v) else None for e, v in zip(node.elts, values))
+        return _NarapyCeValue(type_name, build(kept), True)
 
     def eval_Dict(self, node):
         keys = [None if k is None else self.eval(k) for k in node.keys]
@@ -229,8 +266,10 @@ class _NarapyCeRun:
             _narapy_ce_fail(node, 'type_operation', 'TypeError', op=symbol, left=left.type, right=right.type)
         except Exception:
             return None
-        # 文字列やリストの繰り返し・連結は大きくなりうるので、数の計算だけ値を追う
-        numbers = ('int', 'float', 'bool')
+        sequence = _narapy_ce_sequence(symbol, left, right)
+        if sequence is not None:
+            return sequence
+        numbers = _NARAPY_CE_NUMBERS
         if left.known and right.known and left.type in numbers and right.type in numbers \
                 and _narapy_ce_small(left.value) and _narapy_ce_small(right.value):
             try:
@@ -291,10 +330,11 @@ class _NarapyCeRun:
         if target is None or key is None or not target.known or not key.known:
             return None
         name = node.value.id if isinstance(node.value, _ast.Name) else ''
-        if target.type in ('list', 'tuple', 'str') and key.type == 'int':
+        if target.type in _NARAPY_CE_SEQUENCES and key.type == 'int':
             length = len(target.value)
             if not -length <= key.value < length:
                 _narapy_ce_fail(node, 'index', 'IndexError', name=name, length=length, index=key.value)
+            return None if target.type == 'str' else target.value[key.value]
         if target.type == 'dict' and key.type in ('str', 'int') and key.value not in target.value:
             _narapy_ce_fail(node, 'key', 'KeyError', name=name, key=repr(key.value))
         return None
@@ -314,10 +354,13 @@ class _NarapyCeRun:
             if value is not None:
                 _narapy_ce_fail(node, 'not_callable', 'TypeError', name=func.id, type=value.type)
         else:
-            self.eval(func)
+            value = self.eval(func)
         args = [self.eval(a) for a in node.args]
         for keyword in node.keywords:
             self.eval(keyword.value)
+        literal = (_ast.Constant, _ast.JoinedStr, _ast.List, _ast.Tuple, _ast.Dict)
+        if isinstance(func, literal) and value is not None:
+            _narapy_ce_fail(node, 'not_callable', 'TypeError', name=_ast.unparse(func), type=value.type)
         if isinstance(func, _ast.Name) and self.is_builtin(func.id):
             return self.call_builtin(node, func.id, args)
         self.call_other(node)
@@ -327,12 +370,11 @@ class _NarapyCeRun:
         if name in _NARAPY_CE_EXITS:
             raise _NarapyCeStop()
         if name in ('int', 'float') and len(args) == 1 and not node.keywords:
-            arg = args[0]
-            if arg is not None and arg.known and arg.type == 'str' and len(arg.value) <= 100:
-                try:
-                    (int if name == 'int' else float)(arg.value)
-                except ValueError:
-                    _narapy_ce_fail(node, 'conversion', 'ValueError', func=name, value=repr(arg.value))
+            return self.convert(node, name, args[0])
+        if name == 'divmod' and len(args) == 2 and all(a is not None for a in args) \
+                and args[0].type in _NARAPY_CE_NUMBERS and args[1].type in _NARAPY_CE_NUMBERS \
+                and args[1].known and args[1].value == 0:
+            _narapy_ce_fail(node, 'zero_division', 'ZeroDivisionError')
         if name == 'range' and not node.keywords:
             for arg in args:
                 if arg is not None and arg.type in ('str', 'float', 'NoneType', 'list', 'dict', 'tuple', 'set'):
@@ -348,6 +390,22 @@ class _NarapyCeRun:
         if (name not in _NARAPY_CE_PURE and name != 'range') or any(k.arg == 'key' for k in node.keywords):
             self.unknown_call()
         return None
+
+    def convert(self, node, name, arg):
+        # int() / float()。渡す値が分かれば、変換した値も覚える
+        unknown = _NarapyCeValue(name)
+        if arg is None or not arg.known or arg.type not in (*_NARAPY_CE_NUMBERS, 'str') \
+                or arg.type == 'str' and len(arg.value) > 100:
+            return unknown
+        try:
+            value = (int if name == 'int' else float)(arg.value)
+        except ValueError:
+            if arg.type != 'str':
+                return unknown
+            _narapy_ce_fail(node, 'conversion', 'ValueError', func=name, value=repr(arg.value))
+        except OverflowError:
+            return unknown
+        return _narapy_ce_known(value) if _narapy_ce_small(value) else unknown
 
     def call_other(self, node):
         # 呼んだ先が何をするか分からない。終了や無限ループがありうる関数なら打ち切る
@@ -395,25 +453,92 @@ class _NarapyCeRun:
     # --- 文 ---
     def forget_escaping(self, statement):
         # 別名を作る・関数へ渡す・書き換えるなど、中身が変わりうる使い方をした list / dict は忘れる
-        safe = set()
+        safe, consumed = set(), set()
         for node in _ast.walk(statement):
             if isinstance(node, _ast.Subscript) and isinstance(node.ctx, _ast.Load):
                 safe.add(id(node.value))
+                consumed.add(id(node.value))
             elif isinstance(node, _ast.Call) and isinstance(node.func, _ast.Name) \
                     and node.func.id in _NARAPY_CE_COPIES and self.is_builtin(node.func.id):
-                safe.update(id(a) for a in node.args)
+                # sorted() の結果は中の list を共有する
+                shallow = node.func.id == 'sorted'
+                args = [a for a in node.args if not (
+                    shallow and isinstance(a, _ast.Name) and _narapy_ce_nested(self.env.get(a.id)))]
+                safe.update(id(a) for a in args)
+                if not shallow:
+                    consumed.update(id(a) for a in args)
         for node in _ast.walk(statement):
-            if isinstance(node, _ast.Name) and id(node) not in safe:
-                value = self.env.get(node.id)
-                if value is not None and value.type in _NARAPY_CE_MUTABLE and isinstance(node.ctx, _ast.Load):
+            if isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Load) and id(node) not in safe:
+                if _narapy_ce_mutable(self.env.get(node.id)):
                     del self.env[node.id]
+            elif isinstance(node, _ast.Subscript) and isinstance(node.ctx, _ast.Load) and id(node) not in consumed:
+                self.forget_inner(node)
+
+    def forget_inner(self, node):
+        # x[0] のように中の list を取り出すと、別の名前から x の中身が変わりうる
+        base = node
+        while isinstance(base, _ast.Subscript):
+            base = base.value
+        if isinstance(base, _ast.Name) and _narapy_ce_nested(self.env.get(base.id)):
+            del self.env[base.id]
 
     def shared(self, node, value, targets):
         # 同じ list / dict を複数の名前が指すと、片方の変更を追えないので覚えない
-        if value is not None and value.type in _NARAPY_CE_MUTABLE \
-                and (isinstance(node, (_ast.Name, _ast.NamedExpr)) or targets > 1):
+        if _narapy_ce_mutable(value) \
+                and (isinstance(node, (_ast.Name, _ast.NamedExpr, _ast.Subscript)) or targets > 1):
             return None
         return value
+
+    def unpack(self, node, target, value):
+        # a, b = ... の個数の違いを調べ、分かる値は名前ごとに覚える
+        if value is None or not value.known or value.type not in (*_NARAPY_CE_SEQUENCES, 'dict'):
+            return
+        starred = any(isinstance(e, _ast.Starred) for e in target.elts)
+        need, actual = len(target.elts) - starred, len(value.value)
+        if actual < need or (actual > need and not starred):
+            _narapy_ce_fail(node, 'unpack', 'ValueError', expected=need, actual=actual,
+                            atLeast='yes' if starred else 'no')
+        if starred or value.type not in ('list', 'tuple'):
+            return
+        literal = isinstance(node.value, (_ast.List, _ast.Tuple)) and len(node.targets) == 1
+        for name, element in zip(target.elts, value.value):
+            if isinstance(name, _ast.Name) and (literal or not _narapy_ce_mutable(element)):
+                self.assign(name, element)
+
+    def assignment(self, node):
+        raw = self.eval(node.value)
+        value = self.shared(node.value, raw, len(node.targets))
+        for target in node.targets:
+            if not isinstance(target, _ast.Name):
+                self.skip([target])
+            self.assign(target, value)
+            if isinstance(target, (_ast.Tuple, _ast.List)):
+                self.unpack(node, target, raw)
+
+    def definition(self, node):
+        # def / class の文。実行されるのは、クラス本体か、デフォルト引数と型ヒントだけ
+        if isinstance(node, _ast.ClassDef):
+            if _narapy_ce_may_not_continue(node):
+                raise _NarapyCeStop()
+            now = [node]
+        else:
+            a = node.args
+            params = [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]
+            now = [*a.defaults, *a.kw_defaults, *(p.annotation for p in params if p), node.returns]
+            now = [n for n in now if n is not None]
+        inner = [n for d in now for n in _ast.walk(d)]
+        if self.risky and any(isinstance(n, _ast.Call) for n in inner):
+            raise _NarapyCeStop()
+        if isinstance(node, _ast.ClassDef) or any(isinstance(n, (_ast.Call, _ast.NamedExpr)) for n in inner):
+            self.forget_all()
+        for expression in now:
+            self.forget_escaping(expression)
+        self.env.pop(node.name, None)
+        # 呼んだ時点の定義を調べるため、def の文まで来てから覚える
+        if isinstance(node, _ast.FunctionDef) and not node.decorator_list:
+            self.functions[node.name] = node
+        else:
+            self.functions.pop(node.name, None)
 
     def assign(self, target, value):
         if isinstance(target, _ast.Name):
@@ -452,11 +577,7 @@ class _NarapyCeRun:
         if isinstance(node, _ast.Expr):
             self.eval(node.value)
         elif isinstance(node, _ast.Assign):
-            value = self.shared(node.value, self.eval(node.value), len(node.targets))
-            for target in node.targets:
-                if not isinstance(target, _ast.Name):
-                    self.skip([target])
-                self.assign(target, value)
+            self.assignment(node)
         elif isinstance(node, _ast.AnnAssign) and node.value is not None:
             self.assign(node.target, self.shared(node.value, self.eval(node.value), 1))
         elif isinstance(node, _ast.AugAssign):
@@ -480,20 +601,12 @@ class _NarapyCeRun:
                 self.eval(node.value)
                 self.forget_all()
         elif isinstance(node, (_ast.FunctionDef, _ast.ClassDef, _ast.AsyncFunctionDef)):
-            if isinstance(node, _ast.ClassDef) and _narapy_ce_may_not_continue(node):
-                raise _NarapyCeStop()
-            # クラス本体とデフォルト引数の呼び出しは、この文で実行される
-            now = [node] if isinstance(node, _ast.ClassDef) else node.args.defaults + node.args.kw_defaults
-            if self.risky and any(isinstance(n, _ast.Call) for d in now if d is not None for n in _ast.walk(d)):
-                raise _NarapyCeStop()
-            self.forget_all()
-            # 呼んだ時点の定義を調べるため、def の文まで来てから覚える
-            if isinstance(node, _ast.FunctionDef) and not node.decorator_list:
-                self.functions[node.name] = node
-            else:
-                self.functions.pop(node.name, None)
+            # 本体は呼ぶまで実行されないので、forget_escaping は定義で実行する式にだけ使う
+            self.definition(node)
+            return
         elif isinstance(node, (_ast.Import, _ast.ImportFrom)):
-            self.forget_all()
+            for alias in node.names:
+                self.env.pop((alias.asname or alias.name).split('.')[0], None)
         elif isinstance(node, _ast.Delete):
             for target in node.targets:
                 if isinstance(target, _ast.Subscript) and not isinstance(target.slice, _ast.Slice):

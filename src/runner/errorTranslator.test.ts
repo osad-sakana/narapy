@@ -330,12 +330,12 @@ describe('translatePythonError（matched / rawMessage）', () => {
   })
 
   it('ルールにマッチしないメッセージが空の場合、rawMessage は errorType にフォールバックする', () => {
-    const raw = ['Traceback (most recent call last):', '  File "<exec>", line 1, in <module>', 'AssertionError'].join(
+    const raw = ['Traceback (most recent call last):', '  File "<exec>", line 1, in <module>', 'MemoryError'].join(
       '\n',
     )
     const result = translatePythonError(raw)
     expect(result?.matched).toBe(false)
-    expect(result?.rawMessage).toBe('AssertionError')
+    expect(result?.rawMessage).toBe('MemoryError')
   })
 })
 

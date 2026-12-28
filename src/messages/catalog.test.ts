@@ -16,7 +16,7 @@ describe('メッセージ一覧', () => {
   })
 
   it('実行時エラーの翻訳ルールはすべて例がある', () => {
-    const patterns = [...source('../runner/errorTranslator.ts').matchAll(/^ {6}pattern: \/(.+)\/,$/gm)]
+    const patterns = [...source('../runner/errorRules.ts').matchAll(/^ {6}pattern: \/(.+)\/,$/gm)]
       .map(m => new RegExp(m[1]))
     expect(patterns.length).toBeGreaterThan(50)
     const uncovered = patterns.filter(p => !RUNTIME_SAMPLES.some(([, message]) => p.test(message)))

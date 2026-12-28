@@ -18,10 +18,11 @@
     "coi-serviceworker": "^0.1.7",
     "fake-indexeddb": "^6.2.7",
     "happy-dom": "^21.0.4",
+    "jsdom": "^31.3.0",
     "pyodide": "0.27.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
-    "vite": "^6.4.5",
+    "vite": "^6.4.6",
     "vite-plugin-monaco-editor": "^1.1.0",
     "vitest": "^5.1.2"
   },
@@ -40,7 +41,7 @@
       "vite-plugin-monaco-editor@1.1.0": "patches/vite-plugin-monaco-editor@1.1.0.patch"
     },
     "overrides": {
-      "dompurify": ">=3.3.2"
+      "dompurify": "^3.5.0"
     }
   }
 }

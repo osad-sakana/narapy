@@ -35,6 +35,16 @@ def _narapy_rl_merge(bound, results):
     return bound.union(frozenset.intersection(*remaining)) if remaining else bound
 
 
+def _narapy_cn_wraps(statement, name):
+    # GUI = GUI() や GUI = GUI.Window() のように、同じ名前を包み直す代入
+    if not (isinstance(statement, _ast.Assign) and isinstance(statement.value, _ast.Call)):
+        return False
+    root = statement.value.func
+    while isinstance(root, _ast.Attribute):
+        root = root.value
+    return isinstance(root, _ast.Name) and root.id == name
+
+
 def _narapy_rl_reassign_block(ctx, body, bound, outer):
     # bound はここまでに必ず代入された定数
     for statement in body:
@@ -45,11 +55,7 @@ def _narapy_rl_reassign_block(ctx, body, bound, outer):
         for node in _narapy_rl_stored_names(statement):
             if not _NARAPY_RL_CONSTANT.fullmatch(node.id):
                 continue
-            # GUI = GUI() のように、同じ名前を包み直す代入は除く
-            wraps = any(isinstance(n, _ast.Name) and n.id == node.id and isinstance(n.ctx, _ast.Load)
-                        for n in _ast.walk(statement)) and isinstance(statement, _ast.Assign) \
-                and isinstance(statement.value, _ast.Call) and isinstance(statement.value.func, _ast.Name) \
-                and statement.value.func.id == node.id
+            wraps = _narapy_cn_wraps(statement, node.id)
             if (node.id in bound or node.id in outer) and not wraps:
                 ctx.add(node, 'const_reassign', name=node.id)
             bound = bound | {node.id}
@@ -93,26 +99,43 @@ def _narapy_cn_targets(statement):
     return [statement.target] if isinstance(statement, _ast.AnnAssign) and statement.value is not None else []
 
 
+def _narapy_cn_own_walk(node):
+    # 内側のクラスは、別のクラスとして調べる
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        yield current
+        stack.extend(c for c in _ast.iter_child_nodes(current) if not isinstance(c, _ast.ClassDef))
+
+
 def _narapy_cn_attributes(cls):
-    # クラスの定数: 名前 → 最初に入れる式。クラス本体と __init__ などで決めたもの
-    found = {}
+    # クラスの定数: 名前 → 入れる式の list。クラス本体と __init__ などで決めたもの
+    found, later = {}, []
     for statement in cls.body:
         for target in _narapy_cn_targets(statement):
             if isinstance(target, _ast.Name) and _NARAPY_RL_CONSTANT.fullmatch(target.id):
-                found.setdefault(target.id, statement.value)
-        if isinstance(statement, _ast.FunctionDef) and statement.name in _NARAPY_CN_INITIALIZERS:
-            for node in _ast.walk(statement):
-                for target in _narapy_cn_targets(node):
-                    if isinstance(target, _ast.Attribute) and isinstance(target.value, _ast.Name) \
-                            and target.value.id == 'self' and _NARAPY_RL_CONSTANT.fullmatch(target.attr):
-                        found.setdefault(target.attr, node.value)
-    # None は後で入れるための仮置き
-    return {name: value for name, value in found.items()
-            if not (isinstance(value, _ast.Constant) and value.value is None)}
+                found.setdefault(target.id, []).append(statement.value)
+    for method in _narapy_cn_methods(cls):
+        for node in _narapy_cn_own_walk(method):
+            for target in _narapy_cn_targets(node):
+                if isinstance(target, _ast.Attribute) and isinstance(target.value, _ast.Name) \
+                        and target.value.id == 'self' and _NARAPY_RL_CONSTANT.fullmatch(target.attr):
+                    if method.name in _NARAPY_CN_INITIALIZERS:
+                        found.setdefault(target.attr, []).append(node.value)
+                    else:
+                        later.append((target.attr, node.value))
+    for name, value in later:
+        if name in found:
+            found[name].append(value)
+    # 最初が None のものは、後で入れるための仮置き
+    return {name: values for name, values in found.items()
+            if not (isinstance(values[0], _ast.Constant) and values[0].value is None)}
 
 
 def _narapy_cn_classes(ctx):
-    return {n.name: (n, _narapy_cn_attributes(n)) for n in _ast.walk(ctx.tree) if isinstance(n, _ast.ClassDef)}
+    classes = [n for n in _ast.walk(ctx.tree) if isinstance(n, _ast.ClassDef)]
+    names = [n.name for n in classes]
+    return [(n, _narapy_cn_attributes(n), names.count(n.name) == 1) for n in classes]
 
 
 def _narapy_cn_methods(cls):
@@ -121,18 +144,19 @@ def _narapy_cn_methods(cls):
 
 def _narapy_cn_check_attribute_reassign(ctx):
     classes = _narapy_cn_classes(ctx)
-    for cls, names in classes.values():
+    for cls, names, _ in classes:
         for method in _narapy_cn_methods(cls):
-            for node in _ast.walk(method):
+            for node in _narapy_cn_own_walk(method):
                 for target in _narapy_cn_targets(node):
                     first = method.name in _NARAPY_CN_INITIALIZERS and not isinstance(node, _ast.AugAssign)
                     if isinstance(target, _ast.Attribute) and isinstance(target.value, _ast.Name) \
                             and target.value.id == 'self' and target.attr in names and not first:
                         ctx.add(target, 'const_reassign', name=target.attr)
+    named = {cls.name: names for cls, names, unique in classes if unique}
     for node in _ast.walk(ctx.tree):
         for target in _narapy_cn_targets(node):
             if isinstance(target, _ast.Attribute) and isinstance(target.value, _ast.Name) \
-                    and target.value.id in classes and target.attr in classes[target.value.id][1]:
+                    and target.attr in named.get(target.value.id, ()):
                 ctx.add(target, 'const_reassign', name=target.attr)
 
 
@@ -173,22 +197,28 @@ def _narapy_cn_shuffled(ctx, node):
     if isinstance(func, _ast.Attribute):
         is_random = isinstance(func.value, _ast.Name) and func.value.id == 'random' and func.attr == 'shuffle'
         return node if is_random and 'random' in ctx.imported else None
+    if not (isinstance(func, _ast.Name) and func.id == 'shuffle'):
+        return None
     imported = any(
         isinstance(n, _ast.ImportFrom) and n.module == 'random'
         and any(a.name == 'shuffle' and not a.asname for a in n.names) for n in _ast.walk(ctx.tree))
-    return node if imported and isinstance(func, _ast.Name) and func.id == 'shuffle' else None
+    return node if imported else None
 
 
 def _narapy_cn_check_attribute_mutation(ctx):
     # self.COLORS.append(...) / A.SIZES["w"] = 1。中身の型が分かる定数だけ
     classes = _narapy_cn_classes(ctx)
-    for cls, names in classes.values():
-        kinds = {name: _narapy_ty_infer(value, ctx.types) for name, value in names.items()}
+    for cls, names, unique in classes:
+        kinds = {}
+        for name, values in names.items():
+            found = {None if v is None else _narapy_ty_infer(v, ctx.types) for v in values}
+            kinds[name] = found.pop() if len(found) == 1 else None
         for method in _narapy_cn_methods(cls):
             if method.name in _NARAPY_CN_INITIALIZERS:
                 continue
-            for node in _ast.walk(method):
-                _narapy_cn_check_mutation_of(ctx, node, ('self', cls.name), kinds)
+            for node in _narapy_cn_own_walk(method):
+                owners = ('self', cls.name) if unique else ('self',)
+                _narapy_cn_check_mutation_of(ctx, node, owners, kinds)
 
 
 def _narapy_cn_check_mutation_of(ctx, node, owners, kinds):

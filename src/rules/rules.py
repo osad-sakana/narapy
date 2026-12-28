@@ -22,8 +22,14 @@ class _NarapyRlContext:
         # 各ノードがどの def / class の直下にあるか（モジュール直下は None）
         self.scope_of = {}
         self._map_scopes(tree, None)
-        # 直し方の名前の案が、変数にも属性にもぶつからないようにする
-        self.all_names = set(self.bindings) | {n.attr for n in _ast.walk(tree) if isinstance(n, _ast.Attribute)}
+        self.containers = {
+            a.name for n in _ast.walk(tree) if isinstance(n, _ast.ImportFrom) and n.module == 'collections'
+            for a in n.names if a.name in _NARAPY_RL_CONTAINERS and not a.asname
+        }
+        # 直し方の名前の案がぶつからないようにする。変数は変数と、属性は属性やメソッドと比べる
+        self.all_names = set(self.bindings)
+        self.attribute_names = {n.attr for n in _ast.walk(tree) if isinstance(n, _ast.Attribute)}
+        self.attribute_names |= {n.name for n in _ast.walk(tree) if isinstance(n, _NARAPY_RL_SCOPES)}
         self.first_store = {}
         for node in _ast.walk(tree):
             if isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Store):
@@ -111,7 +117,7 @@ def _narapy_rl_check_private(ctx):
         ctx.add(node, 'private_access', name=node.attr, owner=owner.id if isinstance(owner, _ast.Name) else '')
 
 
-def _narapy_rl_is_mutable_display(node, imported):
+def _narapy_rl_is_mutable_display(node, containers):
     if isinstance(node, (_ast.List, _ast.Dict, _ast.Set, _ast.ListComp, _ast.DictComp, _ast.SetComp)):
         return True
     if isinstance(node, _ast.BinOp) and isinstance(node.op, _ast.Mult):
@@ -124,7 +130,7 @@ def _narapy_rl_is_mutable_display(node, imported):
             and func.attr in _NARAPY_RL_CONTAINERS
     if not isinstance(func, _ast.Name):
         return False
-    return func.id in ('list', 'dict', 'set') or func.id in _NARAPY_RL_CONTAINERS and func.id in imported
+    return func.id in ('list', 'dict', 'set') or func.id in containers
 
 
 def _narapy_rl_check_result_none(ctx, node):
@@ -163,7 +169,7 @@ def _narapy_rl_check_statements(ctx):
             args = node.args.posonlyargs + node.args.args
             pairs = list(zip(args[len(args) - len(node.args.defaults):], node.args.defaults))
             for arg, default in pairs + list(zip(node.args.kwonlyargs, node.args.kw_defaults)):
-                if default is not None and _narapy_rl_is_mutable_display(default, ctx.imported):
+                if default is not None and _narapy_rl_is_mutable_display(default, ctx.containers):
                     ctx.add(default, 'mutable_default', name=arg.arg)
         elif isinstance(node, (_ast.Assign, _ast.AnnAssign)) and node.value is not None:
             mutator = _narapy_ty_mutator_of(node.value)

@@ -33,6 +33,11 @@ const TARGETS: Record<string, string> = {
   lambda: 'lambda',
   'list comprehension': 'リスト内包表記',
   'generator expression': 'ジェネレータ式',
+  'set display': '集合そのもの',
+  'set comprehension': '集合内包表記',
+  'dict comprehension': '辞書内包表記',
+  tuple: 'タプル',
+  list: 'リスト',
 }
 
 const jpTarget = (target: string): string => TARGETS[target] ?? target
@@ -60,7 +65,10 @@ export const RULES: Record<string, Rule[]> = {
       pattern: /(list|tuple|string) indices must be integers(?: or slices)?, not '?(\w+)'?/,
       description: (kind, t) =>
         `${jpType(kind === 'string' ? 'str' : kind)} の [ ] の中には整数を指定します。${jpType(t)} は使えません。`,
-      hint: () => `番号は 0, 1, 2… の整数です。input() の結果は int() で整数に変換してください。`,
+      hint: (_kind, t) =>
+        t === 'str'
+          ? `番号は 0, 1, 2… の整数です。input() の結果は int() で整数に変換してください。`
+          : `番号は 0, 1, 2… の整数です。[ ] の中の値を確かめてください。`,
     },
     {
       pattern: /unhashable type: '(\w+)'/,
@@ -117,7 +125,7 @@ export const RULES: Record<string, Rule[]> = {
       pattern: /\w\.\w+\(\) takes (\d+) positional arguments? but (\d+) (?:was|were) given/,
       description: (expected, actual) => `メソッドは引数を ${expected} 個受け取りますが、${actual} 個渡されました。`,
       hint: () =>
-        `この数には self も入ります（「.」の前のオブジェクトが 1 個目です）。\ndef の ( ) の最初に self があるか確認してください。`,
+        `ふつうのメソッドなら、この数には self も入ります（「.」の前のオブジェクトが 1 個目です）。\ndef の ( ) の最初に self があるか確認してください。`,
     },
     {
       pattern: /'([<>]=?)' not supported between instances of '(\w+)' and '(\w+)'/,
@@ -480,6 +488,12 @@ export const RULES: Record<string, Rule[]> = {
     {
       pattern: /cannot delete (True|False|None)/,
       description: (kw) => `${kw} は予約語（特別な値）なので、del で削除できません。`,
+    },
+    {
+      // 属性や添字への代入そのものは正しいので、条件の中の「=」が原因
+      pattern: /cannot assign to (?:attribute|subscript) here\./,
+      description: () => `ここでは「=」で代入できません。比べるなら「==」を使います。`,
+      hint: () => `値が等しいかを調べるときは「==」を使います。例: if a[0] == 1:`,
     },
     {
       pattern: /cannot assign to __debug__/,

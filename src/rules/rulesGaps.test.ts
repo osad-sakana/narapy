@@ -190,12 +190,12 @@ describe('直し方の名前', () => {
   const suggestion = (source: string, code: string) => check(source).find(d => d.code === code)?.params?.suggestion
 
   it('既にある属性とぶつかる案は出さない', () => {
-    expect(suggestion('alive = True\nplayer.is_alive = 1', 'bool_name')).toBe('')
+    expect(suggestion('class A:\n    def f(self):\n        self.alive = True\n    def is_alive(self):\n        pass', 'bool_name')).toBe('')
     expect(suggestion('class A:\n    def f(self):\n        self.my_hp = 1\n        self.myHp = 2', 'snake_case')).toBe('')
   })
 
   it('否定形を直す案も、属性とぶつかるなら出さない', () => {
-    expect(suggestion('is_not_alive = True\nplayer.is_alive = 1', 'negative_bool')).toBe('')
+    expect(suggestion('class A:\n    def f(self):\n        self.is_not_alive = True\n        self.is_alive = 1', 'negative_bool')).toBe('')
   })
 
   it('isNotAlive には、まず snake_case の案だけを出す', () => {

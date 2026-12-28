@@ -97,6 +97,7 @@ export const RUNTIME_SAMPLES: readonly (readonly [errorType: string, message: st
   ['ValueError', 'max() iterable argument is empty'],
   ['AssertionError', ''],
   ['SyntaxError', 'cannot assign to __debug__'],
+  ['SyntaxError', "cannot assign to attribute here. Maybe you meant '==' instead of '='?"],
   ['SyntaxError', "cannot assign to literal here. Maybe you meant '==' instead of '='?"],
   ['SyntaxError', "'function call' is an illegal expression for augmented assignment"],
   ['SyntaxError', 'cannot delete literal'],

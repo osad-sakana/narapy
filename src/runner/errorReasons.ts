@@ -13,6 +13,7 @@ const REASONS: Record<string, readonly ReasonRule[]> = {
     { pattern: /unmatched '[)\]}]'/, reason: '閉じ括弧は、対応する開き括弧があって初めて使えます。数が合っていないようです。' },
     { pattern: /unterminated (triple-quoted )?string literal|EOL while scanning|EOF while scanning/, reason: '文字列は、始めの引用符と同じ引用符で閉じる必要があります。閉じていないと、その先の行まで全部が文字列として扱われてしまいます。' },
     { pattern: /Maybe you meant '==' or ':=' instead of '='|cannot assign to (True|False|None) here/, reason: '「=」は値を入れる（代入する）記号で、「等しいか調べる」には「==」を使います。条件の中では「==」が必要です。' },
+    { pattern: /cannot assign to (attribute|subscript) here/, reason: '「=」は値を入れる記号で、「等しいか調べる」には「==」を使います。' },
     { pattern: /cannot assign to (?!True|False|None|__debug__)|illegal expression for augmented assignment/, reason: '「=」は、左に書いた名前に右の値を入れる記号です。左には値の入れ先を書く決まりです。' },
     { pattern: /closing parenthesis .+ does not match/, reason: '開いた括弧は、必ず同じ種類の括弧で閉じる決まりです。' },
     { pattern: /invalid decimal literal/, reason: 'Python は数字で始まる部分を数として読むので、後ろに文字が続くと読み取れません。' },

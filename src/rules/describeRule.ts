@@ -8,6 +8,9 @@ export interface Described {
 
 type Params = Readonly<Record<string, string>>
 
+// 変数名か a.b の形
+const PLAIN_NAME = /^[\p{L}\p{N}_]+(\.[\p{L}\p{N}_]+)*$/u
+
 // 違反の description は「〜するべきです。」、提案は「〜したほうがいいです。」で終える（issue #127）
 const RULES: Record<string, (p: Params) => Described> = {
   const_reassign: p => ({
@@ -49,7 +52,7 @@ const RULES: Record<string, (p: Params) => Described> = {
     description: `「${p.method}()」の結果は、代入しないようにするべきです。`,
     reason: `「${p.method}()」は「${p.name}」そのものを書き換えて、None を返します。`,
     // name が式のときは、先に変数へ入れないと書き換えた結果が残らない
-    hint: p.name.includes('(')
+    hint: !PLAIN_NAME.test(p.name)
       ? `先に「${p.name}」を変数に入れて、次の行で「変数.${p.method}(...)」と書いてください。`
       : `「${p.name}.${p.method}(...)」とだけ書いてください。`,
   }),

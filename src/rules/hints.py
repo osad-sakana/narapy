@@ -53,17 +53,19 @@ def _narapy_ht_label(target):
 
 
 def _narapy_rl_check_hints(ctx):
-    hints = {}
+    hints, seen = {}, {}
     for node in _ast.walk(ctx.tree):
         if isinstance(node, _ast.AnnAssign):
             key = _narapy_ht_key(ctx, node, node.target)
             if key is not None:
                 hints[key] = node.annotation
+                seen.setdefault(key, set()).add(_ast.dump(node.annotation))
                 label = _narapy_ht_label(node.target)
                 _narapy_rl_check_value(ctx, label, node.annotation, node.value, 'variable')
                 _narapy_ht_check_elements(ctx, label, node.annotation, node.value)
         elif isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
             _narapy_ht_check_function(ctx, node)
+    hints = {key: hint for key, hint in hints.items() if len(seen[key]) == 1}
     _narapy_ht_check_updates(ctx, hints)
     _narapy_ht_check_calls(ctx)
 
@@ -87,6 +89,17 @@ def _narapy_ht_is_placeholder(statement):
     return isinstance(statement, _ast.Expr) and isinstance(statement.value, _ast.Constant)
 
 
+def _narapy_ht_may_not_return(ctx, last):
+    if isinstance(last, _ast.For):
+        return not isinstance(last.iter, (_ast.List, _ast.Tuple, _ast.Name)) \
+            and not (isinstance(last.iter, _ast.Call) and isinstance(last.iter.func, _ast.Name)
+                     and last.iter.func.id == 'range')
+    if not (isinstance(last, _ast.Expr) and isinstance(last.value, _ast.Call)):
+        return False
+    func = last.value.func
+    return not isinstance(func, _ast.Name) or func.id in ctx.bindings
+
+
 def _narapy_ht_check_missing_return(ctx, node):
     expected = None if node.returns is None else _narapy_rl_hint_types(node.returns)
     # 中身がこれから（pass や ...）の関数と、ライブラリが呼び方を決めるものは除く
@@ -98,7 +111,10 @@ def _narapy_ht_check_missing_return(ctx, node):
     if returns is None or any(r.value is not None for r in returns):
         return
     # 戻ってこないことがある関数は、return が無くてもよい
-    if any(isinstance(n, (_ast.Raise, _ast.While)) or _narapy_ce_is_exit(n) for n in _ast.walk(node)):
+    if any(isinstance(n, (_ast.Raise, _ast.While, _ast.Assert)) or _narapy_ce_is_exit(n) for n in _ast.walk(node)):
+        return
+    # 最後が自作の関数の呼び出しや終わらないかもしれない for なら、戻ってくるか分からない
+    if _narapy_ht_may_not_return(ctx, node.body[-1]):
         return
     ctx.add(node, 'type_hint', name=node.name, where='return', actual='NoneType',
             expected=_ast.unparse(node.returns))
@@ -151,6 +167,9 @@ def _narapy_ht_check_augmented(ctx, node, annotation):
         return
     value = _narapy_ty_infer(node.value, ctx.types)
     numbers = ('int', 'float', 'bool')
+    bitwise = isinstance(node.op, (_ast.BitAnd, _ast.BitOr, _ast.BitXor))
+    if bitwise and expected == {'bool'} and value == 'bool':
+        return
     if expected <= set(numbers) and value in numbers:
         div = isinstance(node.op, _ast.Div)
         actual = 'float' if div or value == 'float' else 'int'

@@ -21,7 +21,7 @@ describe('追加の違反: 指摘する', () => {
     ['deep_nesting', 'for a in range(2):\n    for b in range(2):\n        if a:\n            if b:\n                print(a)'],
     ['deep_nesting', 'def f(a):\n    if a:\n        pass\n    else:\n        if a:\n            for b in a:\n                if b:\n                    print(b)'],
     ['loop_mutation', 'a = [1, 2]\nfor x in a:\n    a.remove(x)'],
-    ['loop_mutation', 'a = [1, 2]\nfor x in a:\n    if x:\n        a.append(x)'],
+    ['loop_mutation', 'a = [1, 2]\nfor x in a:\n    a.pop()'],
     ['loop_mutation', 'a = [1, 2]\nfor x in a:\n    del a[0]'],
     ['missing_return', 'def f(x):\n    if x > 0:\n        return x'],
     ['missing_return', 'def f(x):\n    if x > 0:\n        return x\n    else:\n        print(x)'],
@@ -34,6 +34,13 @@ describe('追加の違反: 指摘する', () => {
     ['attribute_outside_init', `${CLASS}    def heal(self):\n        self.power = 1`],
   ])('%s: %s', (code, source) => {
     expect(errors(source)).toContain(code)
+  })
+
+  it.each([
+    'a.append(x)', 'a.extend([x])', 'a.insert(0, x)', 'a += [x]',
+  ])('ループ中の要素の追加は、実行を止めない提案にする: %s', statement => {
+    const result = found(`a = [1, 2]\nfor x in a:\n    if x > 9:\n        ${statement}`)
+    expect(result.map(d => [d.code, d.severity])).toEqual([['loop_append', 'warning']])
   })
 
   it('直し方に使う値を返す', () => {

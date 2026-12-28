@@ -8,6 +8,8 @@ _NARAPY_ST_BLOCKS = (_ast.If, _ast.For, _ast.AsyncFor, _ast.While)
 _NARAPY_ST_COMPREHENSIONS = (_ast.ListComp, _ast.SetComp, _ast.DictComp, _ast.GeneratorExp)
 # pop は list の形を変え、sort / reverse は変えない
 _NARAPY_ST_RESIZERS = ('append', 'extend', 'insert', 'remove', 'pop', 'clear')
+# 足すだけのもの。幅優先探索のように正しく動く使い方があるので、提案にとどめる
+_NARAPY_ST_ADDERS = ('append', 'extend', 'insert', '+=')
 _NARAPY_ST_MAX_DEPTH = 3
 
 
@@ -163,7 +165,9 @@ def _narapy_st_check_loop_mutation(ctx):
             continue
         for node in nodes:
             method = _narapy_st_resize_of(node, name)
-            if method:
+            if method in _NARAPY_ST_ADDERS:
+                ctx.add(node, 'loop_append', severity='warning', name=name, method=method)
+            elif method:
                 ctx.add(node, 'loop_mutation', name=name, method=method)
 
 

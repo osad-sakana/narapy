@@ -116,9 +116,14 @@ const RULES: Record<string, (p: Params) => Described> = {
     hint: '中の処理を関数に分けるか、先に continue や return で抜けてください。',
   }),
   loop_mutation: p => ({
-    description: `for で回している「${p.name}」は、中で要素を足したり消したりしないようにするべきです。`,
-    reason: '要素の位置がずれて、飛ばされたり、ループが終わらなくなったりします。',
-    hint: loopMutationHint(p),
+    description: `for で回している「${p.name}」は、中で要素を消さないようにするべきです。`,
+    reason: '要素の位置がずれて、飛ばされる要素が出ます。',
+    hint: `コピーの「${p.name}[:]」を回すか、残す要素を新しい list に入れてください。`,
+  }),
+  loop_append: p => ({
+    description: `for で回している「${p.name}」には、中で要素を足さないほうがいいです。`,
+    reason: '足した要素も回るので、ループが終わらなくなることがあります。',
+    hint: `足した要素も処理するなら「while index < len(${p.name}):」で「${p.name}[index]」を順に取り出し（index は 0 から 1 ずつ増やす）、そうでなければ新しい list に足してください。`,
   }),
   missing_return: p => ({
     description: `関数「${p.name}」は、どの場合も return で値を返すようにするべきです。`,
@@ -203,14 +208,6 @@ function unusedVariableHint(p: Params): string {
   // 型ヒントは一緒に消し、a = b = f() は使っていない名前の分だけを消す
   const target = p.annotated ? '「=」とその左側' : `「${p.name} =」`
   return `右側の処理が必要なら、${target}だけを消してください。`
-}
-
-function loopMutationHint(p: Params): string {
-  // 足した要素も回したいとき（探索など）は、コピーを回すと途中で終わる
-  if (['append', 'extend', 'insert', '+='].includes(p.method)) {
-    return `足した要素も処理するなら「while index < len(${p.name}):」で「${p.name}[index]」を順に取り出し（index は 0 から 1 ずつ増やす）、そうでなければ新しい list に足してください。`
-  }
-  return `コピーの「${p.name}[:]」を回すか、残す要素を新しい list に入れてください。`
 }
 
 function returnBoolHint(p: Params): string {

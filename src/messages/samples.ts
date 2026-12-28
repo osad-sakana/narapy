@@ -149,6 +149,7 @@ export const RULE_SAMPLES: readonly (readonly [code: string, severity: 'error' |
   ['attribute_outside_init', 'error', { name: 'hp', method: 'heal' }],
   ['negative_bool', 'warning', { name: 'is_not_alive', suggestion: 'is_alive' }],
   ['multi_statement', 'warning', {}],
+  ['loop_append', 'warning', { name: 'queue', method: 'append' }],
   ['unused_import', 'warning', { name: 'math' }],
   ['unused_variable', 'warning', { name: 'total' }],
   ['string_concat', 'warning', {}],

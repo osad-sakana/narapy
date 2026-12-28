@@ -242,9 +242,25 @@ describe('正常に動くコードは確実なエラーにしない', () => {
     ['private_access', 'class E:\n    def __init__(self):\n        self._hp = 1\nclass P:\n    def attack(self, enemy):\n        enemy._hp = 0'],
     ['private_access', 'class P:\n    pass\nplayer = P()\nprint(player.__hp)'],
     ['const_mutate', 'GRID = [[0]]\nGRID[0][0] = 5'],
-    ['assign_none', 'class A:\n    def add(self):\n        self.items = self.items.append(1)'],
+    ['assign_none', 'class A:\n    def __init__(self):\n        self.items = []\n    def add(self):\n        self.items = self.items.append(1)'],
   ])('%s の見逃しを直す', (code, source) => {
     expect(rules(source)).toContain(code)
+  })
+
+  it.each([
+    'class N:\n    def __init__(self):\n        self.left = None\n    def insert(self, v):\n        if self.left is None:\n            self.left = N()\n        else:\n            self.left = self.left.insert(v)\n        return self',
+    'class A:\n    @classmethod\n    def make(cls):\n        p = cls()\n        p._hp = 1\n        return p',
+  ])('正しいクラスは違反にしない: %s', source => {
+    expect(rules(source)).toEqual([])
+  })
+
+  it.each([
+    'def f(a):\n    i, a[i] = 0, 5\nf([1])',
+    'def f():\n    r = 1 > 2 > x\n    x = 1\nf()',
+    'def f():\n    print([(y := i) for i in range(3)])\n    print(y)\n    y = 2\nf()',
+  ])('読まれない・束縛済みの名前は出さない: %s', source => {
+    expect(errors(source)).toEqual([])
+    expect(() => py.runPython(source, { globals: py.toPy({}) })).not.toThrow()
   })
 
   it('直し方は、今と違う名前だけを出す', () => {

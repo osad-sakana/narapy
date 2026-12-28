@@ -141,7 +141,7 @@ def _narapy_nm_check_shadow(ctx):
     seen = set()
     for node, name, kind, scope in _narapy_nm_definitions(ctx):
         # クラス名や大文字を含む名前は、書き方の規則で指摘する（直し方の案が 2 つにならないように）
-        renamed_by_case = name[:1].islower() if kind == 'class' else _narapy_nm_needs_snake(name)
+        renamed_by_case = name[:1].islower() if kind == 'class' else kind != 'import' and _narapy_nm_needs_snake(name)
         # クラスの中のメソッドや属性は、組み込みを隠さない
         if name in _NARAPY_NM_BUILTINS and name not in seen and not renamed_by_case \
                 and not isinstance(scope, _ast.ClassDef):

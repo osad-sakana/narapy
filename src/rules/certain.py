@@ -378,9 +378,13 @@ class _NarapyCeRun:
             nodes = list(_narapy_ce_own_nodes([statement]))
             # 途中で終わる・一部が実行されないことがある文は調べない
             if any(_narapy_ce_is_exit(n) or (self.risky and isinstance(n, _ast.Call))
-                   or isinstance(n, (_ast.BoolOp, _ast.IfExp, _ast.NamedExpr)) for n in nodes):
+                   or isinstance(n, (_ast.BoolOp, _ast.IfExp))
+                   or isinstance(n, _ast.Compare) and len(n.ops) > 1 for n in nodes) \
+                    or any(isinstance(n, _ast.NamedExpr) for n in _ast.walk(statement)):
                 return
-            reads = [n for n in nodes if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Load)]
+            # 代入先の添字は左の代入の後で読まれるので、右辺だけを見る
+            reads = [n for n in _narapy_ce_own_nodes([statement.value])
+                     if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Load)]
             if isinstance(statement, _ast.AugAssign) and isinstance(statement.target, _ast.Name):
                 reads.insert(0, statement.target)
             for read in reads:

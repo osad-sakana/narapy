@@ -141,10 +141,21 @@ def _narapy_rl_check_const_mutation(ctx):
 
 def _narapy_rl_members(cls):
     names = {s.name for s in cls.body if isinstance(s, _NARAPY_RL_SCOPES)}
+    # 第 1 引数（self / cls など）と、このクラスで作ったオブジェクトを入れた変数
+    own = {'self', 'cls', cls.name}
+    own |= {s.args.args[0].arg for s in cls.body
+            if isinstance(s, (_ast.FunctionDef, _ast.AsyncFunctionDef)) and s.args.args}
+    for node in _ast.walk(cls):
+        if isinstance(node, _ast.Assign) and isinstance(node.value, _ast.Call):
+            func = node.value.func
+            made = isinstance(func, _ast.Name) and func.id in ('cls', cls.name) \
+                or isinstance(func, _ast.Attribute) and func.attr == '__new__'
+            if made:
+                own |= {t.id for t in node.targets if isinstance(t, _ast.Name)}
     for node in _ast.walk(cls):
         # enemy._hp = 0 のような、ほかのオブジェクトへの代入は自分のメンバではない
         if isinstance(node, _ast.Attribute) and isinstance(node.ctx, _ast.Store) \
-                and isinstance(node.value, _ast.Name) and node.value.id in ('self', 'cls', cls.name):
+                and isinstance(node.value, _ast.Name) and node.value.id in own:
             names.add(node.attr)
         elif isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Store):
             names.add(node.id)
@@ -259,7 +270,15 @@ def _narapy_rl_check_attribute_none(ctx, node):
             and isinstance(value.func.value, _ast.Attribute)):
         return
     owner = _ast.unparse(value.func.value)
-    if any(isinstance(t, _ast.Attribute) and _ast.unparse(t) == owner for t in targets):
+    if not any(isinstance(t, _ast.Attribute) and _ast.unparse(t) == owner for t in targets):
+        return
+    # 自作クラスの insert などは値を返すので、その属性がほかでは list だけのときに限る
+    others = [
+        n.value for n in _ast.walk(ctx.tree)
+        if isinstance(n, (_ast.Assign, _ast.AnnAssign)) and n is not node and n.value is not None
+        and any(_ast.unparse(t) == owner for t in (n.targets if isinstance(n, _ast.Assign) else [n.target]))
+    ]
+    if others and all(_narapy_ty_infer(v, ctx.types) == 'list' for v in others):
         ctx.add(value, 'assign_none', name=owner, method=value.func.attr)
 
 

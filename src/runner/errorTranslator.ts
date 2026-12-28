@@ -46,7 +46,7 @@ const RULES: Record<string, Rule[]> = {
   TypeError: [
     {
       pattern: /'([<>]=?)' not supported between instances of '(\w+)' and '(\w+)'/,
-      description: (m: RegExpMatchArray) => `${m[2]} と ${m[3]} は、「${m[1]}」で比べられません。`,
+      description: (op: string, left: string, right: string) => `${left} と ${right} は、「${op}」で比べられません。`,
       hint: () => `「int(...)」などで型をそろえてください。input() の結果は文字列です。`,
     },
     {

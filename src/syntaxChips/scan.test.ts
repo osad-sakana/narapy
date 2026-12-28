@@ -152,7 +152,7 @@ describe('例外・インポート・流れ', () => {
   })
   it('import / from / as', () => {
     expect(labeled('import a as b')).toEqual(['import=モジュールを読み込む', 'as=別名'])
-    expect(labeled('from a import b as c')).toEqual(['from=から', 'import=モジュールを読み込む', 'as=別名'])
+    expect(labeled('from a import b as c')).toEqual(['from=次から', 'import=モジュールを読み込む', 'as=別名'])
   })
   it('with … as', () => {
     expect(labeled('with open(f) as g:\n    pass')).toEqual(['with=後始末つきで使う', 'as=として使う', 'pass=何もしない'])
@@ -182,17 +182,16 @@ describe('演算子', () => {
   })
   it('二項の * と、import * には付けない', () => {
     expect(labeled('x = a * b')).toEqual(['==代入'])
-    expect(labeled('from a import *')).toEqual(['from=から', 'import=モジュールを読み込む'])
+    expect(labeled('from a import *')).toEqual(['from=次から', 'import=モジュールを読み込む'])
   })
 })
 
 describe('かっこ・区切り', () => {
-  it('かっこは灰色でラベルなし', () => {
-    expect(all('f(a)[0]{1}')).toEqual(['(:bracket', '):bracket', '[:bracket', ']:bracket', '{:bracket', '}:bracket'])
-  })
-  it('スライスの : だけ灰色。見出しの : や辞書の : には付けない', () => {
-    expect(all('xs[1:2]')).toEqual(['[:bracket', '::bracket', ']:bracket'])
-    expect(all('d = {1: 2}')).toEqual(['=:assign', '{:bracket', '}:bracket'])
+  it('かっこ・スライスの : にはチップを付けない', () => {
+    expect(all('f(a)[0]{1}')).toEqual([])
+    expect(all('xs[1:2]')).toEqual([])
+    expect(all('f()')).toEqual([])
+    expect(all('d = {}')).toEqual(['=:assign'])
     expect(all('x: int')).toEqual([])
   })
 })
@@ -243,26 +242,6 @@ describe('位置', () => {
   })
 })
 
-describe('空のかっこ', () => {
-  const joins = (source: string): Array<string | undefined> => syntaxChips(source).map((chip) => chip.join)
-
-  it('隣り合う () [] {} は 2 つのチップに join の印を付けて 1 つの帯に見せる', () => {
-    expect(all('f()')).toEqual(['(:bracket', '):bracket'])
-    expect(joins('f()')).toEqual(['start', 'end'])
-    expect(joins('x = []')).toEqual([undefined, 'start', 'end'])
-    expect(joins('d = {}')).toEqual([undefined, 'start', 'end'])
-  })
-
-  it('間に文字があるかっこは join しない', () => {
-    expect(joins('f(a)')).toEqual([undefined, undefined])
-    expect(joins('f( )')).toEqual([undefined, undefined])
-  })
-
-  it('異なる種類のかっこは join しない', () => {
-    expect(joins('f(]')).toEqual([undefined, undefined])
-  })
-})
-
 describe('関数の呼び出し', () => {
   const calls = (source: string): string[] => {
     const lines = source.split('\n')
@@ -295,5 +274,24 @@ describe('関数の呼び出し', () => {
 describe('演算子', () => {
   it('% は「割った余り」', () => {
     expect(labeled('x = a % 2')).toContain('%=割った余り')
+  })
+})
+
+describe('オブジェクトの作成', () => {
+  const marks = (source: string): string[] =>
+    scanChips(source).filter((chip) => chip.note).map((chip) => `${chip.kind}:${chip.label}`)
+
+  it.each([
+    'class dog:\n    pass\np = dog()',
+    'from turtle import Turtle\nt = Turtle()',
+    't = turtle.Turtle()',
+    'Turtle()',
+  ])('%j は関数ではなくオブジェクトの作成', (source) => {
+    expect(marks(source)).toEqual(['class:オブジェクトを作る'])
+  })
+
+  it('大文字で始まる def は関数のまま。全部大文字の名前も関数', () => {
+    expect(marks('def Main():\n    pass\nMain()')).toEqual(['function:関数を実行'])
+    expect(marks('MAX()')).toEqual(['function:関数を実行'])
   })
 })

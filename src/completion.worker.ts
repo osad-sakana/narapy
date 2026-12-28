@@ -6,20 +6,25 @@ import missingCallSource from './lint/missingCall.py?raw'
 import diagnoseSource from './lint/diagnose.py?raw'
 import misplacedDefSource from './lint/misplacedDef.py?raw'
 import nameMarksSource from './names/nameMarks.py?raw'
+import typeLabelsSource from './typeLabels/typeLabels.py?raw'
 import { parseCompletionItems, type CompletionWorkerOut } from './editor/completionMeta'
 import { memoizeRetryable } from './lib/memoizeRetryable'
 import { AUTOPEP8_REQUIREMENTS, FORMAT_PY } from './format/formatModule'
 import { RETRY_AFTER_MS, selectFreshModules } from './editor/importScan'
+import { isSafeSourcePath, type SourceFile } from './lib/projectFiles'
+import { syncFiles, type FsLike } from './pygame/fsSync'
 
 type RequestType = 'complete' | 'hover' | 'signature'
 type QueryMessage = { type: RequestType; id: number; code: string; line: number; col: number }
 type FormatMessage = { type: 'format'; id: number; code: string }
 // import の先読み。応答は返さない（読み込みは背景で進む）
 type PreloadMessage = { type: 'preload'; code: string; line: number }
+type FilesMessage = { type: 'files'; files: SourceFile[] }
 type LintMessage = { type: 'lint'; id: number; code: string }
 type NamesMessage = { type: 'names'; id: number; code: string }
+type TypesMessage = { type: 'types'; id: number; code: string }
 type DiagnoseMessage = { type: 'diagnose'; id: number; code: string }
-type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | DiagnoseMessage | PreloadMessage
+type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | TypesMessage | DiagnoseMessage | PreloadMessage | FilesMessage
 
 // 呼び出す Python 関数名は固定の対応表から選ぶ（メッセージ由来の文字列を実行に使わない）
 const PY_FUNCTIONS: Record<RequestType, string> = {
@@ -36,6 +41,10 @@ type OutMessage =
   | { type: 'lint_error'; id: number }
   | { type: 'names_done'; id: number; result: unknown }
   | { type: 'names_error'; id: number }
+  | { type: 'types_done'; id: number; result: unknown }
+  | { type: 'types_error'; id: number }
+  // import されたパッケージを読み込み終えた（型名などを解析し直せる）
+  | { type: 'modules_loaded' }
   | { type: 'diagnosed'; id: number; result: unknown }
   | { type: 'diagnose_error'; id: number }
 
@@ -50,6 +59,7 @@ interface PyodideInterface {
   loadPackage: (names: string | string[], options?: LoadPackageOptions) => Promise<void>
   loadPackagesFromImports: (code: string, options?: LoadPackageOptions) => Promise<void>
   globals: { set: (key: string, value: unknown) => void }
+  FS: FsLike
 }
 
 interface PyodideModule {
@@ -111,6 +121,7 @@ async function init(): Promise<void> {
   py.runPython(nameMarksSource)
   py.runPython(misplacedDefSource)
   py.runPython(diagnoseSource)
+  py.runPython(typeLabelsSource)
 
   pyodide = py
   self.postMessage({ type: 'ready' } satisfies OutMessage)
@@ -148,6 +159,7 @@ function loadImportedPackages(py: PyodideInterface, code: string, typingLine: nu
       // 初回の補完が解析待ちでタイムアウトしないよう、読み込み直後に解析しておく
       py.globals.set('_warm_names', fresh.join(','))
       py.runPython('_warm_modules(_warm_names)')
+      self.postMessage({ type: 'modules_loaded' } satisfies OutMessage)
     })
     .catch(() => {
       const retryAt = Date.now() + RETRY_AFTER_MS
@@ -178,6 +190,27 @@ function isPreloadMessage(msg: InMessage): msg is PreloadMessage {
     typeof p.code === 'string' &&
     typeof p.line === 'number' && Number.isInteger(p.line) && p.line >= 1
   )
+}
+
+// jedi が別ファイルの中身を読む場所（completion_helper.py・typeLabels.py の _NARAPY_PROJECT_DIR と同じ）。
+// sys.path には入れないので、Worker 自身の import がユーザーのファイルに置き換わることはない
+const PROJECT_DIR = '/narapy_project'
+let writtenFiles: ReadonlySet<string> = new Set()
+
+function isFilesMessage(msg: InMessage): msg is FilesMessage {
+  return msg.type === 'files' && Array.isArray(msg.files)
+    && msg.files.every((f) => typeof f?.path === 'string' && typeof f.data === 'string' && isSafeSourcePath(f.path))
+}
+
+async function handleFiles({ files }: FilesMessage): Promise<void> {
+  try {
+    await getInit()
+    if (!pyodide) return
+    writtenFiles = syncFiles(pyodide.FS, PROJECT_DIR, writtenFiles, files, [])
+    pyodide.runPython('_refresh_modules()')
+  } catch {
+    // 書けなくても、表示中のファイルだけでの推論は続けられる
+  }
 }
 
 function isFormatMessage(msg: InMessage): msg is FormatMessage {
@@ -234,6 +267,26 @@ async function handleNames({ id, code }: NamesMessage): Promise<void> {
   }
 }
 
+function isTypesMessage(msg: InMessage): msg is TypesMessage {
+  return msg.type === 'types' && isValidId(msg.id) && typeof msg.code === 'string'
+}
+
+// 変数の型の推論（jedi）
+async function handleTypes({ id, code }: TypesMessage): Promise<void> {
+  try {
+    await getInit()
+    if (!pyodide) throw new Error('pyodide not ready')
+    // 開いただけのコードでも型が出るように、ここでもパッケージの読み込みを始める（待たない）
+    loadImportedPackages(pyodide, code, 0)
+    pyodide.globals.set('_types_src', code)
+    const raw = pyodide.runPython('_narapy_type_labels(_types_src)')
+    const result: unknown = typeof raw === 'string' ? JSON.parse(raw) : null
+    self.postMessage({ type: 'types_done', id, result } satisfies OutMessage)
+  } catch {
+    self.postMessage({ type: 'types_error', id } satisfies OutMessage)
+  }
+}
+
 function isDiagnoseMessage(msg: InMessage): msg is DiagnoseMessage {
   return msg.type === 'diagnose' && isValidId(msg.id) && typeof msg.code === 'string'
 }
@@ -263,6 +316,10 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
 
   // ランタイムでメッセージ構造を検証することで型アサーション由来の不正入力を防ぐ
   if (!msg) return
+  if (isFilesMessage(msg)) {
+    await handleFiles(msg)
+    return
+  }
   if (isFormatMessage(msg)) {
     await handleFormat(msg)
     return
@@ -273,6 +330,10 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
   }
   if (isNamesMessage(msg)) {
     await handleNames(msg)
+    return
+  }
+  if (isTypesMessage(msg)) {
+    await handleTypes(msg)
     return
   }
   if (isDiagnoseMessage(msg)) {

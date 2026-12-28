@@ -343,25 +343,12 @@
 }
 /* 関数の呼び出しは構文ではないので、チップにせず、ラベルと実線の下線だけ出す */
 .narapy-note {
-  text-decoration: underline solid var(--color-code-string) 1.5px;
+  text-decoration: underline solid color-mix(in srgb, #5cb1d6 80%, var(--color-ink)) 1.5px;
   text-underline-offset: 4px;
   text-decoration-skip-ink: none;
 }
-/* 空の () のように 2 つのチップを 1 つの帯に見せる。つなぎ目側の枠線と角丸をなくす */
-.narapy-chip-join-start {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-  background:
-    linear-gradient(var(--chip-fill), var(--chip-fill)) 1px center / calc(100% - 1px) calc(100% - 6px) no-repeat,
-    linear-gradient(var(--chip-ring), var(--chip-ring)) center / 100% calc(100% - 4px) no-repeat;
-}
-.narapy-chip-join-end {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  background:
-    linear-gradient(var(--chip-fill), var(--chip-fill)) 0 center / calc(100% - 1px) calc(100% - 6px) no-repeat,
-    linear-gradient(var(--chip-ring), var(--chip-ring)) center / 100% calc(100% - 4px) no-repeat;
-}
+/* 下線は関数の印なので、オブジェクトの作成には引かない */
+.narapy-note.narapy-chip-class { text-decoration: none; }
 /* チップの上に、日本語の呼び名を常に出す（行を高くした余白に置く） */
 .narapy-lb { position: relative; }
 .narapy-lb::before {
@@ -374,6 +361,25 @@
   pointer-events: none;
   color: color-mix(in srgb, var(--chip) 40%, var(--color-ink));
 }
+/* 変数の型（src/typeLabels/）。変数の中央の上に小さく出す */
+.narapy-type { position: relative; }
+.narapy-type::before {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(100% + 1px);
+  font: 500 9px/1 var(--font-sans, sans-serif);
+  color: var(--color-muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* 行頭で左にはみ出すものは切り取られるので、左端をそろえる */
+.narapy-type-start::before { left: 0; transform: none; }
+/* ほかのラベルに重なるもの（構文のラベル・型名の両方）は上の段に出す。
+   段の数は labelOverlap.ts の MAX_TIER、行の高さは layout.ts の TIER_LINE_EXTRA_PX で足す */
+.narapy-tier-1::before { bottom: calc(100% + 11px); }
+.narapy-tier-2::before { bottom: calc(100% + 21px); }
+.narapy-tier-3::before { bottom: calc(100% + 31px); }
 /* 関数・メソッドは実線、書き換えられる値は点線（エラーの波線とまぎれない形にする） */
 .narapy-name {
   text-decoration-line: underline;
@@ -381,25 +387,30 @@
   text-underline-offset: 4px;
   text-decoration-skip-ink: none;
 }
-.narapy-name-function { text-decoration-style: solid; text-decoration-color: var(--color-code-string); }
-.narapy-name-mutable { text-decoration-style: dotted; text-decoration-color: var(--color-code-func); }
+.narapy-name-function { text-decoration-style: solid; text-decoration-color: color-mix(in srgb, #5cb1d6 80%, var(--color-ink)); }
+.narapy-name-mutable { text-decoration-style: dotted; text-decoration-color: color-mix(in srgb, #e6c229 70%, var(--color-ink)); }
+/* モジュール名は、下線を使わず薄い緑の下地だけ（import のチップと同じ緑） */
+.narapy-name-module { text-decoration-line: none; background: color-mix(in srgb, #59c059 18%, transparent); border-radius: 3px; }
+/* 関数の引数は、def と同じ青の下地（関数に関わるものは青）。再代入の点線とは重ねて出る */
+.narapy-name-param { background: color-mix(in srgb, #5cb1d6 34%, transparent); border-radius: 3px; }
+.narapy-name-param:not(.narapy-name-mutable):not(.narapy-name-function) { text-decoration-line: none; }
+.narapy-syntax-on [class*='bracket-highlighting-'] { color: var(--color-code) !important; }
 /* 種類ごとの色。インデント構造パネルの色（indentViz/style.ts の TYPE_COLORS）と同じ。
    src/syntaxChips/chipColors.ts の CHIP_RECIPES と同じ値（chipColors.test.ts がずれを検出する）。
    ここで var() を参照することで、Tailwind がこれらのトークンを出力する（実行時に注入した CSS だけでは、
    使われていないトークンが出力されず色が未定義になる） */
-.narapy-chip-var { --chip: #9966ff; }
+.narapy-chip-var { --chip: #e6c229; }
 .narapy-chip-function { --chip: #5cb1d6; }
 .narapy-chip-class { --chip: #cf63cf; }
-.narapy-chip-branch { --chip: #ffb84d; }
-.narapy-chip-loop { --chip: #ffab19; }
+.narapy-chip-branch { --chip: #ff8c1a; }
+.narapy-chip-loop { --chip: #14b8a6; }
 .narapy-chip-logic { --chip: #9966ff; }
 .narapy-chip-compare { --chip: #9966ff; }
-.narapy-chip-assign { --chip: #ff8c1a; }
-.narapy-chip-bracket { --chip: color-mix(in srgb, var(--color-muted) 70%, var(--color-ink)); }
+.narapy-chip-assign { --chip: #e6c229; }
 .narapy-chip-error { --chip: #ff6680; }
 .narapy-chip-module { --chip: #59c059; }
-.narapy-chip-flow { --chip: #59c059; }
-.narapy-chip-arith { --chip: color-mix(in srgb, #9966ff 50%, #5cb1d6); }
+.narapy-chip-flow { --chip: #9ca3af; }
+.narapy-chip-arith { --chip: #9966ff; }
 
 /* 問題カード（実行ログ上の入力中エラー表示）。見た目は Kururi の問題一覧に合わせる */
 #problems { list-style: none; margin: 0; padding: 0.6rem 0.8rem; display: grid; align-content: start; gap: 0.7rem; }

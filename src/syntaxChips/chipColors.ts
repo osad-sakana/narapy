@@ -29,11 +29,10 @@ export const CHIP_RECIPES: Readonly<Record<ChipKind, ChipRecipe>> = {
   module: [panel('import')],
   flow: [panel('with')],
   // パネルに対応する文が無いもの（式の中の語・記号）は、パネルの「その他」の紫を基にする
-  var: [panel('other')],
+  var: [panel('assignment')],
   logic: [panel('other')],
   compare: [panel('other')],
-  arith: [panel('other'), 50, panel('def')],
-  bracket: ['muted', 70, 'ink'],
+  arith: [panel('other')],
 }
 
 /** 文字・ラベルの色は、チップの色にこの割合（%）で本文の色を混ぜる。下地は、エディタの背景にこの割合で混ぜる */

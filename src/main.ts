@@ -39,6 +39,8 @@ import { initDiagnose } from './lint/diagnoseController'
 import { initProblemPanel } from './problems/index'
 import type { ProblemItem } from './problems/problemView'
 import { loadMissingCallOn, saveMissingCallOn } from './lint/missingCallPreference'
+import { setSourceFilesProvider } from './editor/completion'
+import { selectSourceFiles } from './lib/projectFiles'
 import { initSyntaxHighlight } from './syntaxChips/controller'
 import { initHamburgerMenu } from './menu/ui'
 import { applyProjectSwitch, type ApplyProjectSwitchDeps } from './project/applyProjectSwitch'
@@ -244,6 +246,7 @@ initIndentVizPanel(editor, () => fileSwitcher.getEditorPath())
 
 
 // 構文のハイライト（チップ・日本語ラベル・名前の下線）。チェックボックスで切り替える
+setSourceFilesProvider(() => selectSourceFiles(getFiles()))
 const syntaxHighlight = initSyntaxHighlight({
   editor,
   checkbox: document.getElementById('syntaxHighlightToggle') as HTMLInputElement,

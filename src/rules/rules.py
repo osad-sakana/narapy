@@ -61,8 +61,18 @@ def _narapy_rl_stored_names(statement):
         stack.extend(_ast.iter_child_nodes(node))
 
 
+def _narapy_rl_leaves(body):
+    return bool(body) and isinstance(body[-1], (_ast.Return, _ast.Raise, _ast.Break, _ast.Continue))
+
+
+def _narapy_rl_merge(bound, results):
+    # 分岐の後で確実に代入されているのは、先へ進むすべての分岐で代入した名前だけ
+    remaining = [result for body, result in results if not _narapy_rl_leaves(body)]
+    return bound.union(frozenset.intersection(*remaining)) if remaining else bound
+
+
 def _narapy_rl_reassign_block(ctx, body, bound, outer):
-    # bound はここまでに代入されたかもしれない定数。分岐はそれぞれ同じ状態から調べて合わせる
+    # bound はここまでに必ず代入された定数
     for statement in body:
         for node in _narapy_rl_stored_names(statement):
             if not _NARAPY_RL_CONSTANT.fullmatch(node.id):
@@ -72,17 +82,23 @@ def _narapy_rl_reassign_block(ctx, body, bound, outer):
             bound = bound | {node.id}
         if isinstance(statement, _NARAPY_RL_SCOPES):
             continue
+
+        def run(block, start=bound):
+            return block, _narapy_rl_reassign_block(ctx, block, start, outer)
+
         if isinstance(statement, _ast.If):
-            blocks = [statement.body, statement.orelse]
+            bound = _narapy_rl_merge(bound, [run(statement.body), run(statement.orelse)])
         elif isinstance(statement, _ast.Match):
-            blocks = [case.body for case in statement.cases]
+            bound = _narapy_rl_merge(bound, [run(case.body) for case in statement.cases] + [([], bound)])
         elif isinstance(statement, _ast.Try):
-            blocks = [statement.body + statement.orelse, *[h.body for h in statement.handlers]]
-        else:
-            blocks = [getattr(statement, 'body', []) + getattr(statement, 'orelse', [])]
-        results = [_narapy_rl_reassign_block(ctx, block, bound, outer) for block in blocks]
-        bound = bound.union(*results)
-        bound = _narapy_rl_reassign_block(ctx, getattr(statement, 'finalbody', []), bound, outer)
+            results = [run(statement.body + statement.orelse), *[run(h.body) for h in statement.handlers]]
+            bound = run(statement.finalbody, _narapy_rl_merge(bound, results))[1]
+        elif isinstance(statement, (_ast.With, _ast.AsyncWith)):
+            bound = run(statement.body)[1]
+        elif isinstance(statement, (_ast.For, _ast.AsyncFor, _ast.While)):
+            # ループは 1 回も回らないことがある
+            run(statement.body)
+            run(statement.orelse)
     return bound
 
 
@@ -126,12 +142,32 @@ def _narapy_rl_members(cls):
     return names
 
 
+def _narapy_rl_family_members(cls, classes, seen=()):
+    # 親クラスも含むメンバ。ファイル外の親があって分からないときは None
+    members = _narapy_rl_members(cls)
+    for base in cls.bases:
+        name = base.id if isinstance(base, _ast.Name) else None
+        if name == 'object':
+            continue
+        if name not in classes or name in seen:
+            return None
+        inherited = _narapy_rl_family_members(classes[name], classes, (*seen, name))
+        if inherited is None:
+            return None
+        members |= inherited
+    return members
+
+
 def _narapy_rl_check_private(ctx):
     allowed = set()
+    classes = {n.name: n for n in _ast.walk(ctx.tree) if isinstance(n, _ast.ClassDef)}
     for cls in _ast.walk(ctx.tree):
         if isinstance(cls, _ast.ClassDef):
-            members = _narapy_rl_members(cls)
-            allowed |= {id(n) for n in _ast.walk(cls) if isinstance(n, _ast.Attribute) and n.attr in members}
+            members = _narapy_rl_family_members(cls, classes)
+            allowed |= {
+                id(n) for n in _ast.walk(cls)
+                if isinstance(n, _ast.Attribute) and (members is None or n.attr in members)
+            }
     for node in _ast.walk(ctx.tree):
         if isinstance(node, _ast.ImportFrom):
             for alias in node.names:
@@ -168,7 +204,8 @@ def _narapy_rl_hint_types(annotation):
 def _narapy_rl_check_value(ctx, name, annotation, value, where):
     expected = _narapy_rl_hint_types(annotation)
     actual = None if value is None else _narapy_ty_infer(value, ctx.types)
-    if expected is None or actual is None or actual in expected:
+    # ... は「あとで書く」の印
+    if expected is None or actual is None or actual == 'ellipsis' or actual in expected:
         return
     ctx.add(value, 'type_hint', name=name, where=where, actual=actual,
             expected=_ast.unparse(annotation))
@@ -234,11 +271,13 @@ def _narapy_rl_check_compare(ctx, node):
         for literal, other in ((right, left), (left, right)):
             if isinstance(literal, _ast.Constant) and (literal.value is None or isinstance(literal.value, bool)):
                 negated = isinstance(op, _ast.NotEq)
-                text = _ast.unparse(other)[:40]
                 if literal.value is None:
-                    better = f'{text} is not None' if negated else f'{text} is None'
+                    fixed = _ast.Compare(other, [_ast.IsNot() if negated else _ast.Is()], [literal])
                 else:
-                    better = text if literal.value != negated else f'not {text}'
+                    fixed = other if literal.value != negated else _ast.UnaryOp(_ast.Not(), other)
+                # 式から組み立てて、かっこが必要な所を保つ。長い式は提案を出さない
+                better = _ast.unparse(fixed)
+                better = better if len(better) <= 40 else ''
                 ctx.add(node, 'compare_literal', value=repr(literal.value),
                         op='!=' if negated else '==', suggestion=better)
                 break
@@ -282,19 +321,21 @@ def _narapy_rl_check(tree, lines, path):
         _narapy_nm_check_case, _narapy_nm_check_shadow, _narapy_nm_check_dunder, _narapy_nm_check_bool,
         lambda c: _narapy_rl_check_filename(c, path),
     )
+    failed = []
     for check in checks:
         # 1 つの検査が失敗しても、ほかの検査と文法の診断は残す
         try:
             check(ctx)
-        except Exception:
-            pass
-    return ctx.found
+        except Exception as error:
+            failed.append(f'{check.__name__}: {error!r}')
+    return ctx.found, failed
 
 
-def _narapy_rl_runtime(tree, lines):
+def _narapy_rl_runtime(tree, lines, failed):
     try:
         found = _narapy_ce_find(tree)
-    except Exception:
+    except Exception as error:
+        failed.append(f'certain: {error!r}')
         return []
     if found is None:
         return []
@@ -316,14 +357,18 @@ def _narapy_check_source(source, rules_on, path):
         lines = normalized.split('\n')
     except Exception:
         return _json.dumps(result)
-    found = result['diagnostics'] + _narapy_rl_runtime(tree, lines)
+    failed = []
+    found = result['diagnostics'] + _narapy_rl_runtime(tree, lines, failed)
     if rules_on:
         try:
-            found += _narapy_rl_check(tree, lines, path)
-        except Exception:
-            pass
+            rule_found, rule_failed = _narapy_rl_check(tree, lines, path)
+            found += rule_found
+            failed += rule_failed
+        except Exception as error:
+            failed.append(f'rules: {error!r}')
     # 件数の上限で切るときに、実行を止める問題が警告に押し出されないようにする
     found.sort(key=lambda d: (d['severity'] != 'error', d['line'], d['col']))
     found = found[:_NARAPY_DG_MAX_DIAGNOSTICS]
     found.sort(key=lambda d: (d['line'], d['col']))
-    return _narapy_dg_ok(found)
+    # failed は画面では使わず、テストで検査の故障に気づくためのもの
+    return _json.dumps({'status': 'ok', 'diagnostics': found, 'failed': failed})

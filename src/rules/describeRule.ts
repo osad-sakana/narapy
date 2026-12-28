@@ -75,7 +75,7 @@ const RULES: Record<string, (p: Params) => Described> = {
   compare_literal: p => ({
     description: `「${p.op} ${p.value}」は、書かないようにするべきです。`,
     reason: p.value === 'None' ? 'None かどうかは「is」で調べるのが約束です。' : 'True / False は、そのまま条件にできます。',
-    hint: `「${p.suggestion}」と書いてください。`,
+    hint: p.suggestion ? `「${p.suggestion}」と書いてください。` : '比較をやめて、値をそのまま条件にするか「is」を使ってください。',
   }),
   bare_except: () => ({
     description: '「except:」には、エラーの種類を書くべきです。',

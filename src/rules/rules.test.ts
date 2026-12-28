@@ -27,8 +27,9 @@ interface Diag {
 function check(source: string, rulesOn = true, path = 'main.py'): Diag[] {
   const fn = py.globals.get('_narapy_check_source')
   try {
-    const result = JSON.parse(fn(source, rulesOn, path) as string) as { status: string; diagnostics: Diag[] }
+    const result = JSON.parse(fn(source, rulesOn, path) as string) as { status: string; diagnostics: Diag[]; failed?: string[] }
     expect(result.status).toBe('ok')
+    expect(result.failed ?? []).toEqual([])
     return result.diagnostics
   } finally {
     fn.destroy()
@@ -164,5 +165,54 @@ describe('確実にエラーになるコード', () => {
     ['文字列の繰り返し', '"-" * 10'],
   ])('出さない: %s', (_label, source) => {
     expect(errors(source)).toEqual([])
+  })
+})
+
+// 正しく動くコードを止めないこと。実際に実行して例外が出ないことも確かめる
+describe('正常に動くコードは確実なエラーにしない', () => {
+  it.each([
+    'a = []\na += "abc"',
+    'a = [1]\na += (2, 3)\nprint(a[2])',
+    'a = {"x": 1}\nb = a\na["y"] = 2\nprint(b["y"])',
+    'a = [1]\nb = a\na += [2]\nprint(b[1])',
+    'a = b = {}\na["k"] = 1\nb["k"]',
+    'class M:\n    def __gt__(self, other):\n        return []\ndef make():\n    return M()\na = make()\nm = a > 1\nm.append(1)',
+    'import sys\ndef stop():\n    sys.exit()\ndef main():\n    stop()\ntry:\n    main()\n    1 / 0\nexcept SystemExit:\n    pass',
+    'n = 0\ndef bump(x):\n    global n\n    n = 1\n    return x\nsorted([1], key=bump)\n10 / n',
+    'def f():\n    count += 1\n    yield 1\nf()',
+    'def f():\n    count += 1\ndef f():\n    pass\nf()',
+    'def f():\n    pass\nf()\ndef f():\n    count += 1',
+  ])('%s', source => {
+    expect(errors(source)).toEqual([])
+    expect(() => py.runPython(source, { globals: py.toPy({}) })).not.toThrow()
+  })
+
+  it('list に数は足せない', () => {
+    expect(errors('a = []\na += 1')).toEqual(['type_operation'])
+  })
+})
+
+describe('レビューで見つかった規則の誤検出', () => {
+  it.each([
+    'Vector = list[float]\nNumber = int | float\nMyInt = int',
+    'import threading\nclass W(threading.Thread):\n    def __init__(self):\n        super().__init__()\n        self.daemon = True',
+    'class H(Base):\n    def log_message(self, format, *args):\n        pass',
+    'class A:\n    def __exit__(self, type, value, traceback):\n        pass',
+    'def f(a):\n    if a:\n        SIZE = 1\n        return SIZE\n    SIZE = 2\n    return SIZE',
+    'def f(a):\n    if a == 1:\n        MODE = 1\n    if a != 1:\n        MODE = 2',
+    'class P:\n    def __init__(self):\n        self._hp = 1\nclass Q(P):\n    def f(self, other):\n        return other._hp',
+    'credits = 3\nlicense = 3',
+    'def f(x: int = ...):\n    pass',
+    '_ = 1 in [1]',
+  ])('%s', source => {
+    expect(rules(source)).toEqual([])
+  })
+
+  it('直し方の提案は意味を変えない', () => {
+    const suggestion = (source: string) => check(source).find(d => d.code === 'compare_literal')?.params?.suggestion
+    expect(suggestion('a = b = 1\nprint((a or b) == False)')).toBe('not (a or b)')
+    expect(suggestion('a = b = 1\nprint((a or b) == None)')).toBe('(a or b) is None')
+    expect(rules('isAlive = True')).toEqual(['snake_case'])
+    expect(check('_alive = True')[0].params?.suggestion).toBe('_is_alive')
   })
 })

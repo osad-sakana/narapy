@@ -73,6 +73,11 @@ class _NarapyCeRun:
     def __init__(self, tree):
         self.env = {}
         self.functions, self.user_names = {}, set()
+        # どれかの関数の中に終了・無限ループがありうると、呼び出しの先は追えない
+        self.risky = any(
+            _narapy_ce_may_not_continue(n) for n in _ast.walk(tree)
+            if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef, _ast.Lambda))
+        )
         for node in _ast.walk(tree):
             if isinstance(node, (_ast.FunctionDef, _ast.ClassDef, _ast.AsyncFunctionDef)):
                 self.user_names.add(node.name)
@@ -84,9 +89,6 @@ class _NarapyCeRun:
                 if node.name == '*':
                     raise _NarapyCeStop()
                 self.user_names.add((node.asname or node.name).split('.')[0])
-        for node in tree.body:
-            if isinstance(node, _ast.FunctionDef) and not node.decorator_list:
-                self.functions[node.name] = node
 
     def is_builtin(self, name):
         return name not in self.user_names and hasattr(_builtins, name)
@@ -94,14 +96,19 @@ class _NarapyCeRun:
     def forget_all(self):
         self.env.clear()
 
+    def unknown_call(self):
+        # 何をするか分からない呼び出し。先が実行されると言えなければ打ち切る
+        if self.risky:
+            raise _NarapyCeStop()
+        self.forget_all()
+
     # --- 式 ---
     def eval(self, node):
         method = getattr(self, 'eval_' + type(node).__name__, None)
         if method is not None:
             return method(node)
         # 評価の順や回数が決まらない式は中を調べず、名前を書き換えうるので全部忘れる
-        if any(isinstance(n, (_ast.Call, _ast.NamedExpr)) for n in _ast.walk(node)):
-            self.forget_all()
+        self.skip([node])
         return None
 
     def eval_Constant(self, node):
@@ -183,10 +190,10 @@ class _NarapyCeRun:
                 entry[1](_NARAPY_CE_SAMPLES[left.type], _NARAPY_CE_SAMPLES[right.type])
             except TypeError:
                 _narapy_ce_fail(node, 'type_compare', 'TypeError', op=entry[0], left=left.type, right=right.type)
-        for later in node.comparators[1:]:
-            if any(isinstance(n, _ast.Call) for n in _ast.walk(later)):
-                self.forget_all()
-        return _NarapyCeValue('bool') if entry else None
+        self.skip(node.comparators[1:])
+        # numpy などの比較は bool を返さないので、両辺の型が分かるときだけ
+        certain = entry and len(node.ops) == 1 and left is not None and right is not None
+        return _NarapyCeValue('bool') if certain else None
 
     def eval_BoolOp(self, node):
         self.eval(node.values[0])
@@ -199,7 +206,13 @@ class _NarapyCeRun:
         return None
 
     def skip(self, nodes):
-        if any(isinstance(n, (_ast.Call, _ast.NamedExpr)) for node in nodes for n in _ast.walk(node)):
+        # 実行されるか分からない式。中を調べず、書き換えうるものがあれば忘れる
+        inner = [n for node in nodes for n in _ast.walk(node)]
+        if any(_narapy_ce_is_exit(n) for n in inner):
+            raise _NarapyCeStop()
+        if any(isinstance(n, _ast.Call) for n in inner):
+            self.unknown_call()
+        elif any(isinstance(n, _ast.NamedExpr) for n in inner):
             self.forget_all()
 
     def eval_Subscript(self, node):
@@ -260,8 +273,9 @@ class _NarapyCeRun:
             return _NarapyCeValue('str')
         if name in ('int', 'float', 'bool'):
             return _NarapyCeValue(name)
-        if name not in _NARAPY_CE_PURE and name != 'range':
-            self.forget_all()
+        # key= で渡した関数は呼ばれる
+        if (name not in _NARAPY_CE_PURE and name != 'range') or any(k.arg == 'key' for k in node.keywords):
+            self.unknown_call()
         return None
 
     def call_other(self, node):
@@ -272,9 +286,7 @@ class _NarapyCeRun:
         target = self.functions.get(func.id) if isinstance(func, _ast.Name) else None
         if target is not None:
             self.check_unbound(target)
-            if _narapy_ce_may_not_continue(target):
-                raise _NarapyCeStop()
-        self.forget_all()
+        self.unknown_call()
 
     def check_unbound(self, func):
         # 呼ばれれば必ず通る文で、まだ代入していないローカル変数を読んでいないか
@@ -282,6 +294,9 @@ class _NarapyCeRun:
         bound = {a.arg for a in args.posonlyargs + args.args + args.kwonlyargs}
         bound |= {a.arg for a in (args.vararg, args.kwarg) if a}
         declared = {n for node in _ast.walk(func) if isinstance(node, (_ast.Global, _ast.Nonlocal)) for n in node.names}
+        # ジェネレータは呼んだだけでは中が実行されない
+        if any(isinstance(n, (_ast.Yield, _ast.YieldFrom)) for n in _ast.walk(func)):
+            return
         for statement in func.body:
             if isinstance(statement, _ast.AugAssign) and isinstance(statement.target, _ast.Name):
                 name = statement.target.id
@@ -289,7 +304,7 @@ class _NarapyCeRun:
                     _narapy_ce_fail(statement, 'unbound', 'UnboundLocalError', name=name)
             if not isinstance(statement, (_ast.Assign, _ast.AugAssign, _ast.Expr)):
                 return
-            if any(_narapy_ce_is_exit(n) for n in _ast.walk(statement)):
+            if any(_narapy_ce_is_exit(n) or (self.risky and isinstance(n, _ast.Call)) for n in _ast.walk(statement)):
                 return
             bound |= {n.id for n in _ast.walk(statement) if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Store)}
 
@@ -309,6 +324,13 @@ class _NarapyCeRun:
                 if value is not None and value.type in _NARAPY_CE_MUTABLE and isinstance(node.ctx, _ast.Load):
                     del self.env[node.id]
 
+    def shared(self, node, value, targets):
+        # 同じ list / dict を複数の名前が指すと、片方の変更を追えないので覚えない
+        if value is not None and value.type in _NARAPY_CE_MUTABLE \
+                and (isinstance(node, (_ast.Name, _ast.NamedExpr)) or targets > 1):
+            return None
+        return value
+
     def assign(self, target, value):
         if isinstance(target, _ast.Name):
             if value is None:
@@ -325,16 +347,23 @@ class _NarapyCeRun:
         if isinstance(node, _ast.Expr):
             self.eval(node.value)
         elif isinstance(node, _ast.Assign):
-            value = self.eval(node.value)
+            value = self.shared(node.value, self.eval(node.value), len(node.targets))
             for target in node.targets:
                 if not isinstance(target, _ast.Name):
                     self.skip([target])
                 self.assign(target, value)
         elif isinstance(node, _ast.AnnAssign) and node.value is not None:
-            self.assign(node.target, self.eval(node.value))
+            self.assign(node.target, self.shared(node.value, self.eval(node.value), 1))
         elif isinstance(node, _ast.AugAssign):
             binop = _ast.BinOp(left=_ast.copy_location(_ast.Name(id='', ctx=_ast.Load()), node), op=node.op, right=node.value)
-            if isinstance(node.target, _ast.Name):
+            current = self.env.get(node.target.id) if isinstance(node.target, _ast.Name) else None
+            if current is not None and current.type == 'list' and isinstance(node.op, _ast.Add):
+                # list の += は extend と同じで、繰り返せる値なら何でも足せる
+                added = self.eval(node.value)
+                if added is not None and added.type in ('int', 'float', 'bool', 'NoneType'):
+                    _narapy_ce_fail(node, 'type_operation', 'TypeError', op='+=', left='list', right=added.type)
+                del self.env[node.target.id]
+            elif isinstance(node.target, _ast.Name):
                 binop.left.id = node.target.id
                 value = self.eval(_ast.copy_location(binop, node))
                 # list への += は中身が変わるので値を忘れる
@@ -346,16 +375,19 @@ class _NarapyCeRun:
             if isinstance(node, _ast.ClassDef) and _narapy_ce_may_not_continue(node):
                 raise _NarapyCeStop()
             self.forget_all()
+            # 呼んだ時点の定義を調べるため、def の文まで来てから覚える
+            if isinstance(node, _ast.FunctionDef) and not node.decorator_list:
+                self.functions[node.name] = node
+            else:
+                self.functions.pop(node.name, None)
         elif isinstance(node, (_ast.Import, _ast.ImportFrom)):
             self.forget_all()
         elif not isinstance(node, (_ast.Pass, _ast.Global)):
             # if / for / while / try などは中を調べない。後ろが実行されると言えなければ打ち切る
             if _narapy_ce_may_not_continue(node):
                 raise _NarapyCeStop()
-            for inner in _ast.walk(node):
-                if isinstance(inner, _ast.Call) and isinstance(inner.func, _ast.Name) and inner.func.id in self.functions:
-                    if _narapy_ce_may_not_continue(self.functions[inner.func.id]):
-                        raise _NarapyCeStop()
+            if any(isinstance(n, _ast.Call) for n in _ast.walk(node)):
+                self.unknown_call()
             self.forget_all()
         self.forget_escaping(node)
 

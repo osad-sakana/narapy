@@ -4,7 +4,9 @@ import ast as _ast, builtins as _builtins, keyword as _keyword, re as _re
 # ctx は rules.py の _NarapyRlContext。
 
 _NARAPY_NM_BOOL_PREFIXES = ('is_', 'has_', 'can_', 'should_')
-_NARAPY_NM_BUILTINS = {n for n in dir(_builtins) if not n.startswith('_')}
+# credits などは対話実行用に足される名前なので、変数に使ってよい
+_NARAPY_NM_BUILTINS = {n for n in dir(_builtins) if not n.startswith('_')} - {'copyright', 'credits', 'license'}
+_NARAPY_NM_TYPE_NAMES = ('int', 'str', 'float', 'bool', 'bytes', 'list', 'dict', 'set', 'tuple', 'type')
 _NARAPY_NM_TYPE_FACTORIES = ('namedtuple', 'NamedTuple', 'TypedDict', 'TypeVar', 'NewType', 'type', 'Enum')
 # Python が用意した特別な名前
 _NARAPY_NM_DUNDERS = {
@@ -20,7 +22,8 @@ _NARAPY_NM_DUNDERS = {
         'pow lshift rshift and xor or radd rsub rmul rmatmul rtruediv rfloordiv rmod rdivmod rpow rlshift rrshift '
         'rand rxor ror iadd isub imul imatmul itruediv ifloordiv imod ipow ilshift irshift iand ixor ior lt le eq '
         'ne gt ge getattr setattr delattr getattribute dir sizeof annotations dict weakref module qualname '
-        'metaclass builtins spec loader package path cached debug buffer release_buffer'
+        'metaclass builtins spec loader package path cached debug buffer release_buffer '
+        'getnewargs_ex wrapped signature license copyright'
     ).split()
 }
 
@@ -45,14 +48,44 @@ def _narapy_nm_needs_snake(name):
     return any('A' <= c <= 'Z' for c in name) and name != name.upper()
 
 
+def _narapy_nm_is_type(value):
+    # list[float] / int | None のような、型を表す式か
+    if isinstance(value, _ast.Constant):
+        return value.value is None
+    if isinstance(value, _ast.BinOp) and isinstance(value.op, _ast.BitOr):
+        return _narapy_nm_is_type(value.left) and _narapy_nm_is_type(value.right)
+    if isinstance(value, _ast.Subscript):
+        value = value.value
+    name = value.id if isinstance(value, _ast.Name) else getattr(value, 'attr', '')
+    return name in _NARAPY_NM_TYPE_NAMES or name[:1].isupper()
+
+
+def _narapy_nm_alias_targets(tree):
+    found = set()
+    for node in _ast.walk(tree):
+        if isinstance(node, _ast.Assign) and _narapy_nm_is_type_alias(node.value):
+            found.update(id(t) for t in node.targets)
+        elif isinstance(node, _ast.AnnAssign) and 'TypeAlias' in _ast.dump(node.annotation):
+            found.add(id(node.target))
+        elif type(node).__name__ == 'TypeAlias':
+            found.add(id(node.name))
+    return found
+
+
 def _narapy_nm_is_type_alias(value):
     if isinstance(value, _ast.Call):
         func = value.func
         called = func.id if isinstance(func, _ast.Name) else getattr(func, 'attr', '')
         return called in _NARAPY_NM_TYPE_FACTORIES
-    # Alias = OtherClass / Alias = module.Class
-    last = value.id if isinstance(value, _ast.Name) else getattr(value, 'attr', '')
-    return last[:1].isupper()
+    return _narapy_nm_is_type(value) and not isinstance(value, _ast.Constant)
+
+
+def _narapy_nm_fixed_args(ctx, func):
+    # 継承したメソッドや特別なメソッドの引数名は、呼ぶ側が決めている
+    if not isinstance(func, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+        return False
+    is_special = func.name.startswith('__') and func.name != '__init__'
+    return is_special or _narapy_nm_overridable(ctx.scope_of.get(id(func)))
 
 
 def _narapy_nm_definitions(ctx):
@@ -65,7 +98,7 @@ def _narapy_nm_definitions(ctx):
             yield node, node.name, 'class', scope
         elif isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Store):
             yield node, node.id, 'variable', scope
-        elif isinstance(node, _ast.arg):
+        elif isinstance(node, _ast.arg) and not _narapy_nm_fixed_args(ctx, scope):
             yield node, node.arg, 'argument', scope
         elif isinstance(node, _ast.alias) and node.asname:
             yield node, node.asname, 'import', scope
@@ -78,10 +111,7 @@ def _narapy_nm_overridable(scope):
 
 
 def _narapy_nm_check_case(ctx):
-    aliases = {
-        id(t) for n in _ast.walk(ctx.tree) if isinstance(n, _ast.Assign) and _narapy_nm_is_type_alias(n.value)
-        for t in n.targets
-    }
+    aliases = _narapy_nm_alias_targets(ctx.tree)
     seen = set()
     for node, name, kind, scope in _narapy_nm_definitions(ctx):
         bare = name.strip('_')
@@ -145,7 +175,9 @@ def _narapy_nm_bool_candidates(ctx):
         if isinstance(node, (_ast.Assign, _ast.AnnAssign)) and node.value is not None:
             targets = node.targets if isinstance(node, _ast.Assign) else [node.target]
             for t in targets:
-                if isinstance(t, _ast.Attribute) and isinstance(t.value, _ast.Name) and t.value.id == 'self':
+                method = ctx.scope_of.get(id(node))
+                if isinstance(t, _ast.Attribute) and isinstance(t.value, _ast.Name) and t.value.id == 'self' \
+                        and not _narapy_nm_overridable(ctx.scope_of.get(id(method))):
                     attributes.setdefault(t.attr, []).append((t, node.value))
     for name, found in attributes.items():
         if all(_narapy_ty_infer(value, ctx.types) == 'bool' for _, value in found):
@@ -161,12 +193,15 @@ def _narapy_nm_bool_candidates(ctx):
 def _narapy_nm_check_bool(ctx):
     seen = set()
     for node, name, target in _narapy_nm_bool_candidates(ctx):
-        bare = name.lstrip('_').lower()
-        if name in seen or (name.startswith('__') and name.endswith('__')):
+        bare = name.lstrip('_')
+        if not bare or name in seen or (name.startswith('__') and name.endswith('__')):
             continue
         seen.add(name)
-        if not bare.startswith(_NARAPY_NM_BOOL_PREFIXES):
-            suggestion = f'IS_{name}' if name == name.upper() else f'is_{_narapy_nm_snake(name.lstrip("_"))}'
+        # isAlive は snake_case にすれば足りるので、直したあとの名前で接頭辞を調べる
+        snake = _narapy_nm_snake(bare)
+        if not snake.startswith(_NARAPY_NM_BOOL_PREFIXES):
+            suggestion = f'IS_{bare}' if bare == bare.upper() else f'is_{snake}'
+            suggestion = name[:len(name) - len(bare)] + suggestion
             ctx.add(node, 'bool_name', name=name, target=target, suggestion=_narapy_nm_free(ctx, suggestion))
-        elif _re.match(r'(is|has|can|should)_not_', bare):
+        elif _re.match(r'(is|has|can|should)_not_', snake):
             ctx.add(node, 'negative_bool', severity='warning', name=name)

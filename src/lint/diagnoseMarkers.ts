@@ -1,6 +1,8 @@
 import { translateErrorMessage } from '../runner/errorTranslator'
 import { findErrorReason } from '../runner/errorReasons'
 import type { Diagnostic } from './diagnoseResult'
+import { describeRule } from '../rules/describeRule'
+import { describeRuntime } from '../rules/describeRuntime'
 import type { LintMarker } from './markers'
 import type { ProblemItem } from '../problems/problemView'
 
@@ -24,11 +26,19 @@ interface Described {
 // 原因（reason）は長くなるのでホバーには含めず、問題カードにだけ出す
 export function buildDiagnosticMessage(d: Diagnostic): string {
   const { description, hint } = describe(d)
-  return hint ? `${description}\n${hint}` : description
+  const message = hint ? `${description}\n${hint}` : description
+  return d.kind === 'rule' ? `${RULE_NOTE}\n${message}` : message
 }
+
+// 文法エラーと区別できるようにする
+const RULE_NOTE = 'Narapy 規則（Python では動きます）'
 
 function describe(d: Diagnostic): Described {
   switch (d.kind) {
+    case 'rule':
+      return describeRule(d)
+    case 'runtime_error':
+      return describeRuntime(d)
     case 'syntax':
       return translateErrorMessage(d.errorType ?? 'SyntaxError', d.msg ?? '') ?? FALLBACK_SYNTAX
     case 'undefined_name': {
@@ -77,18 +87,22 @@ const BADGES: Record<Diagnostic['kind'], string> = {
   undefined_name: '名前',
   unused_comparison: '比較',
   call_arguments: '引数',
+  rule: '規則',
+  runtime_error: '実行',
 }
 
 function describeForCard(d: Diagnostic): { title: string; reason?: string; hint?: string } {
   const { description, reason, hint } = describe(d)
-  return { title: description, reason, hint }
+  if (d.kind !== 'rule') return { title: description, reason, hint }
+  return { title: description, reason: `Python では動きますが、Narapy 規則に反しています。${reason ?? ''}`, hint }
 }
 
 // 実行ログ上の問題カード用。マーカーと同じ文言・位置を使う
 export function toProblemItems(diagnostics: readonly Diagnostic[]): ProblemItem[] {
   return diagnostics.map(d => ({
     severity: d.severity,
-    code: BADGES[d.kind],
+    code: d.kind === 'rule' && d.severity === 'warning' ? '提案' : BADGES[d.kind],
+    ...(d.kind === 'rule' ? { isRule: true } : {}),
     ...describeForCard(d),
     line: d.line,
     col: d.col,

@@ -1,4 +1,4 @@
-export type DiagnosticKind = 'syntax' | 'undefined_name' | 'unused_comparison' | 'call_arguments'
+export type DiagnosticKind = 'syntax' | 'undefined_name' | 'unused_comparison' | 'call_arguments' | 'rule' | 'runtime_error'
 
 export interface Diagnostic {
   readonly kind: DiagnosticKind
@@ -18,6 +18,9 @@ export interface Diagnostic {
   readonly missing?: readonly string[]
   readonly expected?: number
   readonly given?: number
+  // rule / runtime_error の種類と、文言に埋め込む値（errorType は runtime_error でも使う）
+  readonly code?: string
+  readonly params?: Readonly<Record<string, string>>
 }
 
 // ok 以外は診断を出せない（または出さない）ケース。superseded は後続の要求に置き換わった古い要求で、
@@ -30,7 +33,7 @@ export type DiagnoseResult =
   | { status: 'timeout' }
   | { status: 'superseded' }
 
-const KINDS: readonly string[] = ['syntax', 'undefined_name', 'unused_comparison', 'call_arguments']
+const KINDS: readonly string[] = ['syntax', 'undefined_name', 'unused_comparison', 'call_arguments', 'rule', 'runtime_error']
 
 function isPositiveInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1
@@ -53,6 +56,15 @@ function parseCallArguments(d: Record<string, unknown>, base: Diagnostic): Diagn
   return null
 }
 
+function parseCoded(d: Record<string, unknown>, base: Diagnostic): Diagnostic | null {
+  const { code, params } = d
+  if (typeof code !== 'string' || typeof params !== 'object' || params === null) return null
+  if (!Object.values(params).every(v => typeof v === 'string')) return null
+  const coded = { ...base, code, params: params as Record<string, string> }
+  if (base.kind === 'rule') return coded
+  return typeof d.errorType === 'string' ? { ...coded, errorType: d.errorType } : null
+}
+
 function parseDiagnostic(value: unknown): Diagnostic | null {
   if (typeof value !== 'object' || value === null) return null
   const d = value as Record<string, unknown>
@@ -70,6 +82,7 @@ function parseDiagnostic(value: unknown): Diagnostic | null {
     const suggestion = typeof d.suggestion === 'string' ? d.suggestion : null
     return { ...base, name: d.name, suggestion }
   }
+  if (d.kind === 'rule' || d.kind === 'runtime_error') return parseCoded(d, base)
   if (d.kind === 'call_arguments') return parseCallArguments(d, base)
   return base
 }

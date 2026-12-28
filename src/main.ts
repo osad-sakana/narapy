@@ -36,6 +36,8 @@ import { initFormatController } from './format/controller'
 import { loadAutoFormatOn, saveAutoFormatOn } from './format/autoFormatPreference'
 import { initMissingCallLint } from './lint/controller'
 import { initDiagnose } from './lint/diagnoseController'
+import { loadRulesOn, saveRulesOn } from './rules/preference'
+import { runBlockedReason } from './rules/blockedReason'
 import { initProblemPanel } from './problems/index'
 import type { ProblemItem } from './problems/problemView'
 import { loadMissingCallOn, saveMissingCallOn } from './lint/missingCallPreference'
@@ -292,19 +294,26 @@ const missingCallLint = initMissingCallLint({
 })
 
 // 入力中の構文エラー・未定義の名前の波線。講師モード中は出さない
-const RUN_BLOCKED_REASON = 'エラーが残っているため実行できません。実行ログの上のカードを見て直してください'
+// Narapy 規則（既定はオフ）。違反がある間は実行できない
+const narapyRulesToggle = document.getElementById('narapyRulesToggle') as HTMLInputElement
+narapyRulesToggle.checked = loadRulesOn()
 // runner は diagnose より後に作るので、作成後に差し替える
 let setRunBlocked: (reason: string | null) => void = () => {}
 const diagnose = initDiagnose({
   editor,
   getEditorPath: () => fileSwitcher.getEditorPath(),
   isSuppressed: () => instructorController.isOn(),
+  isRulesOn: () => narapyRulesToggle.checked,
   onProblems: items => {
     diagnoseItems = items
     renderAllProblems()
-    // 赤い問題（文法エラー・未定義の名前）が残っている間は実行ボタンを無効にする
-    setRunBlocked(items.some(item => item.severity === 'error') ? RUN_BLOCKED_REASON : null)
+    // エラーや規則の違反が残っている間は実行ボタンを無効にする
+    setRunBlocked(runBlockedReason(items))
   },
+})
+narapyRulesToggle.addEventListener('change', () => {
+  saveRulesOn(narapyRulesToggle.checked)
+  diagnose.recheck()
 })
 
 const runner = initRunner(

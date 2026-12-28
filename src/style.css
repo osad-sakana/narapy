@@ -409,7 +409,11 @@
 .problem-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.7rem; }
 .problem-code { padding: 0.1rem 0.55rem; font: 700 11px var(--font-mono); border-radius: 6px; border: 0; color: #fff; background: var(--color-danger); cursor: pointer; }
 .problem.warning .problem-code { background: var(--color-warn); }
-.problem-code:hover { background: var(--color-ink); color: var(--color-canvas); }
+/* Narapy 規則。文法エラー（赤）・警告（黄）と区別する。提案は点線の枠 */
+.problem.rule { background: color-mix(in srgb, var(--color-accent) 12%, var(--color-panel)); border: 1px solid var(--color-accent); }
+.problem.rule.warning { border-style: dashed; }
+.problem.rule .problem-code { background: var(--color-accent); color: var(--color-canvas); }
+.problem .problem-code:hover { background: var(--color-ink); color: var(--color-canvas); }
 .problem-dismiss { padding: 0.1rem 0.6rem; font-size: 11px; border-radius: 6px; border: 1px solid var(--color-line); color: var(--color-muted); background: transparent; cursor: pointer; }
 .problem-dismiss:hover { color: var(--color-ink); background: var(--color-hover); }
 .problem-title { font-size: 13.5px; color: var(--color-ink); }

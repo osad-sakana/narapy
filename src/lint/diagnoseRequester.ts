@@ -1,14 +1,19 @@
 import { parseDiagnoseResult, type DiagnoseResult } from './diagnoseResult'
 
+export interface DiagnoseOptions {
+  readonly rulesOn: boolean
+  readonly path: string
+}
+
 export interface DiagnoseRequesterDeps {
   readonly nextId: () => number
-  readonly post: (message: { type: 'diagnose'; id: number; code: string }) => void
+  readonly post: (message: { type: 'diagnose'; id: number; code: string } & DiagnoseOptions) => void
   readonly timeoutMs: number
   readonly maxChars: number
 }
 
 export interface DiagnoseRequester {
-  request: (code: string) => Promise<DiagnoseResult>
+  request: (code: string, options?: DiagnoseOptions) => Promise<DiagnoseResult>
   // 診断関連のメッセージを処理したら true（補完側のハンドラに回さない）
   handle: (msg: { type: string; id?: number; result?: unknown }) => boolean
   failAll: () => void
@@ -24,7 +29,7 @@ export function createDiagnoseRequester(deps: DiagnoseRequesterDeps): DiagnoseRe
   }
 
   return {
-    request(code) {
+    request(code, options = { rulesOn: false, path: '' }) {
       supersedeAll()
       if (code.length > deps.maxChars) return Promise.resolve({ status: 'too_large' })
       const id = deps.nextId()
@@ -37,7 +42,7 @@ export function createDiagnoseRequester(deps: DiagnoseRequesterDeps): DiagnoseRe
           clearTimeout(timer)
           resolve(result)
         })
-        deps.post({ type: 'diagnose', id, code })
+        deps.post({ type: 'diagnose', id, code, ...options })
       })
     },
 

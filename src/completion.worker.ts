@@ -4,6 +4,10 @@ import { PYODIDE_CDN, PYODIDE_MJS_HASH, verifiedImport } from './lib/pyodideLoad
 import completionHelperSource from './completion_helper.py?raw'
 import missingCallSource from './lint/missingCall.py?raw'
 import diagnoseSource from './lint/diagnose.py?raw'
+import inferSource from './rules/infer.py?raw'
+import certainSource from './rules/certain.py?raw'
+import namingSource from './rules/naming.py?raw'
+import rulesSource from './rules/rules.py?raw'
 import nameMarksSource from './names/nameMarks.py?raw'
 import { parseCompletionItems, type CompletionWorkerOut } from './editor/completionMeta'
 import { memoizeRetryable } from './lib/memoizeRetryable'
@@ -17,7 +21,7 @@ type FormatMessage = { type: 'format'; id: number; code: string }
 type PreloadMessage = { type: 'preload'; code: string; line: number }
 type LintMessage = { type: 'lint'; id: number; code: string }
 type NamesMessage = { type: 'names'; id: number; code: string }
-type DiagnoseMessage = { type: 'diagnose'; id: number; code: string }
+type DiagnoseMessage = { type: 'diagnose'; id: number; code: string; rulesOn: boolean; path: string }
 type InMessage = QueryMessage | FormatMessage | LintMessage | NamesMessage | DiagnoseMessage | PreloadMessage
 
 // 呼び出す Python 関数名は固定の対応表から選ぶ（メッセージ由来の文字列を実行に使わない）
@@ -109,6 +113,10 @@ async function init(): Promise<void> {
   py.runPython(missingCallSource)
   py.runPython(nameMarksSource)
   py.runPython(diagnoseSource)
+  py.runPython(inferSource)
+  py.runPython(certainSource)
+  py.runPython(namingSource)
+  py.runPython(rulesSource)
 
   pyodide = py
   self.postMessage({ type: 'ready' } satisfies OutMessage)
@@ -234,15 +242,18 @@ async function handleNames({ id, code }: NamesMessage): Promise<void> {
 
 function isDiagnoseMessage(msg: InMessage): msg is DiagnoseMessage {
   return msg.type === 'diagnose' && isValidId(msg.id) && typeof msg.code === 'string'
+    && typeof msg.rulesOn === 'boolean' && typeof msg.path === 'string'
 }
 
 // 入力中の構文チェック。compile / symtable / ast だけで、コードは実行しない
-async function handleDiagnose({ id, code }: DiagnoseMessage): Promise<void> {
+async function handleDiagnose({ id, code, rulesOn, path }: DiagnoseMessage): Promise<void> {
   try {
     await getInit()
     if (!pyodide) throw new Error('pyodide not ready')
     pyodide.globals.set('_diagnose_src', code)
-    const raw = pyodide.runPython('_narapy_diagnose(_diagnose_src)')
+    pyodide.globals.set('_diagnose_rules_on', rulesOn)
+    pyodide.globals.set('_diagnose_path', path)
+    const raw = pyodide.runPython('_narapy_check_source(_diagnose_src, _diagnose_rules_on, _diagnose_path)')
     const result: unknown = typeof raw === 'string' ? JSON.parse(raw) : null
     self.postMessage({ type: 'diagnosed', id, result } satisfies OutMessage)
   } catch {

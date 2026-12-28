@@ -1,0 +1,329 @@
+import ast as _ast, json as _json, re as _re, sys as _sys
+
+# Narapy 規則（Python では動くが、みんなが守っている書き方の約束）の検査と、
+# 入力中の診断（diagnose.py）への合流。infer.py / naming.py / certain.py を使う。
+# 日本語の文言は TS 側で付ける。ここは規則の種類・名前・位置だけを返す。
+# 違反があると実行できないので、確定できないときは指摘しない。
+
+_NARAPY_RL_CONSTANT = _re.compile(r'[A-Z][A-Z0-9_]+')
+_NARAPY_RL_NAMEDTUPLE = ('_replace', '_asdict', '_fields', '_make', '_field_defaults')
+_NARAPY_RL_HINTS = ('int', 'float', 'str', 'bool', 'list', 'dict', 'set', 'tuple')
+_NARAPY_RL_SCOPES = (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)
+
+
+class _NarapyRlContext:
+    def __init__(self, tree, lines):
+        self.tree, self.lines, self.found = tree, lines, []
+        self.bindings = _narapy_ty_bindings(tree)
+        self.types = _narapy_ty_types(self.bindings)
+        self.imported = {
+            (n.asname or n.name).split('.')[0] for n in _ast.walk(tree) if isinstance(n, _ast.alias)
+        }
+        # 各ノードがどの def / class の直下にあるか（モジュール直下は None）
+        self.scope_of = {}
+        self._map_scopes(tree, None)
+        self.all_names = set(self.bindings)
+        self.first_store = {}
+        for node in _ast.walk(tree):
+            if isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Store):
+                self.first_store.setdefault(node.id, (node, self.scope_of.get(id(node))))
+
+    def _map_scopes(self, node, scope):
+        for child in _ast.iter_child_nodes(node):
+            self.scope_of[id(child)] = scope
+            self._map_scopes(child, child if isinstance(child, _NARAPY_RL_SCOPES) else scope)
+
+    def add(self, node, code, severity='error', **params):
+        line_no, start, end = _narapy_dg_node_span(node, self.lines)
+        # def / class は本体まで含むので、波線は名前の行だけにする
+        if isinstance(node, (*_NARAPY_RL_SCOPES, _ast.ExceptHandler)):
+            line_no, line = _narapy_dg_line(self.lines, node.lineno)
+            end = _narapy_dg_utf16_col(line, len(line.rstrip()))
+        self.found.append({
+            'kind': 'rule', 'severity': severity, 'line': line_no, 'col': start,
+            'endLine': line_no, 'endCol': max(end, start + 1), 'code': code, 'params': params,
+        })
+
+
+def _narapy_rl_stored_names(statement):
+    if isinstance(statement, _ast.AnnAssign) and statement.value is None:
+        return
+    stack = [statement]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (_ast.stmt, _ast.excepthandler, _ast.match_case)) and node is not statement:
+            continue
+        if isinstance(node, (*_NARAPY_RL_SCOPES, _ast.Lambda, _ast.ListComp, _ast.SetComp,
+                             _ast.DictComp, _ast.GeneratorExp)):
+            continue
+        if isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Store):
+            yield node
+        stack.extend(_ast.iter_child_nodes(node))
+
+
+def _narapy_rl_reassign_block(ctx, body, bound, outer):
+    # bound はここまでに代入されたかもしれない定数。分岐はそれぞれ同じ状態から調べて合わせる
+    for statement in body:
+        for node in _narapy_rl_stored_names(statement):
+            if not _NARAPY_RL_CONSTANT.fullmatch(node.id):
+                continue
+            if node.id in bound or node.id in outer:
+                ctx.add(node, 'const_reassign', name=node.id)
+            bound = bound | {node.id}
+        if isinstance(statement, _NARAPY_RL_SCOPES):
+            continue
+        if isinstance(statement, _ast.If):
+            blocks = [statement.body, statement.orelse]
+        elif isinstance(statement, _ast.Match):
+            blocks = [case.body for case in statement.cases]
+        elif isinstance(statement, _ast.Try):
+            blocks = [statement.body + statement.orelse, *[h.body for h in statement.handlers]]
+        else:
+            blocks = [getattr(statement, 'body', []) + getattr(statement, 'orelse', [])]
+        results = [_narapy_rl_reassign_block(ctx, block, bound, outer) for block in blocks]
+        bound = bound.union(*results)
+        bound = _narapy_rl_reassign_block(ctx, getattr(statement, 'finalbody', []), bound, outer)
+    return bound
+
+
+def _narapy_rl_check_reassign(ctx):
+    module = _narapy_rl_reassign_block(ctx, ctx.tree.body, frozenset(), frozenset())
+    for node in _ast.walk(ctx.tree):
+        if isinstance(node, _NARAPY_RL_SCOPES):
+            # global 宣言した定数への代入は、モジュールの定数の再代入
+            declared = {n for s in _ast.walk(node) if isinstance(s, _ast.Global) for n in s.names}
+            _narapy_rl_reassign_block(ctx, node.body, frozenset(), module & declared)
+
+
+def _narapy_rl_check_const_mutation(ctx):
+    local = {
+        n.id for n in _ast.walk(ctx.tree)
+        if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Store) and ctx.scope_of.get(id(n)) is not None
+    } | {n.arg for n in _ast.walk(ctx.tree) if isinstance(n, _ast.arg)}
+
+    def is_constant(node):
+        return isinstance(node, _ast.Name) and _NARAPY_RL_CONSTANT.fullmatch(node.id) \
+            and node.id not in local and ctx.types.get(node.id) in _NARAPY_TY_MUTATORS
+
+    for node in _ast.walk(ctx.tree):
+        mutator = _narapy_ty_mutator_of(node)
+        if mutator and is_constant(node.func.value):
+            kind = ctx.types[mutator[0]]
+            if mutator[1] in _NARAPY_TY_MUTATORS[kind] or mutator[1] in ('pop', 'popitem', 'setdefault'):
+                ctx.add(node, 'const_mutate', name=mutator[0])
+        elif isinstance(node, _ast.Subscript) and isinstance(node.ctx, (_ast.Store, _ast.Del)) \
+                and is_constant(node.value):
+            ctx.add(node, 'const_mutate', name=node.value.id)
+
+
+def _narapy_rl_members(cls):
+    names = {s.name for s in cls.body if isinstance(s, _NARAPY_RL_SCOPES)}
+    for node in _ast.walk(cls):
+        if isinstance(node, _ast.Attribute) and isinstance(node.ctx, _ast.Store):
+            names.add(node.attr)
+        elif isinstance(node, _ast.Name) and isinstance(node.ctx, _ast.Store):
+            names.add(node.id)
+    return names
+
+
+def _narapy_rl_check_private(ctx):
+    allowed = set()
+    for cls in _ast.walk(ctx.tree):
+        if isinstance(cls, _ast.ClassDef):
+            members = _narapy_rl_members(cls)
+            allowed |= {id(n) for n in _ast.walk(cls) if isinstance(n, _ast.Attribute) and n.attr in members}
+    for node in _ast.walk(ctx.tree):
+        if isinstance(node, _ast.ImportFrom):
+            for alias in node.names:
+                if alias.name.startswith('_') and not alias.name.startswith('__'):
+                    ctx.add(alias, 'private_import', name=alias.name, module=node.module or '.')
+        if not isinstance(node, _ast.Attribute) or not node.attr.startswith('_') or node.attr.startswith('__') \
+                or node.attr in _NARAPY_RL_NAMEDTUPLE or id(node) in allowed:
+            continue
+        owner = node.value
+        if isinstance(owner, _ast.Name) and owner.id in ('self', 'cls'):
+            continue
+        if isinstance(owner, _ast.Call) and isinstance(owner.func, _ast.Name) and owner.func.id == 'super':
+            continue
+        ctx.add(node, 'private_access', name=node.attr, owner=owner.id if isinstance(owner, _ast.Name) else '')
+
+
+def _narapy_rl_hint_types(annotation):
+    # ヒントが許す型の集合。判断できないヒントは None
+    if isinstance(annotation, _ast.Constant) and annotation.value is None:
+        return {'NoneType'}
+    if isinstance(annotation, _ast.BinOp) and isinstance(annotation.op, _ast.BitOr):
+        left, right = _narapy_rl_hint_types(annotation.left), _narapy_rl_hint_types(annotation.right)
+        return None if left is None or right is None else left | right
+    base = annotation.value if isinstance(annotation, _ast.Subscript) else annotation
+    name = base.id if isinstance(base, _ast.Name) else None
+    if name == 'Optional' and isinstance(annotation, _ast.Subscript):
+        inner = _narapy_rl_hint_types(annotation.slice)
+        return None if inner is None else inner | {'NoneType'}
+    if name not in _NARAPY_RL_HINTS:
+        return None
+    return {name} | ({'int', 'bool'} if name == 'float' else {'bool'} if name == 'int' else set())
+
+
+def _narapy_rl_check_value(ctx, name, annotation, value, where):
+    expected = _narapy_rl_hint_types(annotation)
+    actual = None if value is None else _narapy_ty_infer(value, ctx.types)
+    if expected is None or actual is None or actual in expected:
+        return
+    ctx.add(value, 'type_hint', name=name, where=where, actual=actual,
+            expected=_ast.unparse(annotation))
+
+
+def _narapy_rl_check_hints(ctx):
+    hints = {}
+    for node in _ast.walk(ctx.tree):
+        if isinstance(node, _ast.AnnAssign) and isinstance(node.target, _ast.Name):
+            hints[(id(ctx.scope_of.get(id(node))), node.target.id)] = node.annotation
+            _narapy_rl_check_value(ctx, node.target.id, node.annotation, node.value, 'variable')
+        elif isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+            args = node.args.posonlyargs + node.args.args
+            defaults = list(zip(args[len(args) - len(node.args.defaults):], node.args.defaults))
+            defaults += list(zip(node.args.kwonlyargs, node.args.kw_defaults))
+            for arg, default in defaults:
+                is_none = isinstance(default, _ast.Constant) and default.value is None
+                if arg.annotation is not None and default is not None and not is_none:
+                    _narapy_rl_check_value(ctx, arg.arg, arg.annotation, default, 'argument')
+            for ret in (_narapy_nm_returns(node) or []) if node.returns else []:
+                _narapy_rl_check_value(ctx, node.name, node.returns, ret.value, 'return')
+    for node in _ast.walk(ctx.tree):
+        if isinstance(node, _ast.Assign):
+            for target in node.targets:
+                if isinstance(target, _ast.Name):
+                    hint = hints.get((id(ctx.scope_of.get(id(node))), target.id))
+                    if hint is not None:
+                        _narapy_rl_check_value(ctx, target.id, hint, node.value, 'variable')
+
+
+def _narapy_rl_is_mutable_display(node):
+    if isinstance(node, (_ast.List, _ast.Dict, _ast.Set, _ast.ListComp, _ast.DictComp, _ast.SetComp)):
+        return True
+    return isinstance(node, _ast.Call) and isinstance(node.func, _ast.Name) and node.func.id in ('list', 'dict', 'set')
+
+
+def _narapy_rl_check_statements(ctx):
+    for node in _ast.walk(ctx.tree):
+        if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.Lambda)):
+            args = node.args.posonlyargs + node.args.args
+            pairs = list(zip(args[len(args) - len(node.args.defaults):], node.args.defaults))
+            for arg, default in pairs + list(zip(node.args.kwonlyargs, node.args.kw_defaults)):
+                if default is not None and _narapy_rl_is_mutable_display(default):
+                    ctx.add(default, 'mutable_default', name=arg.arg)
+        elif isinstance(node, (_ast.Assign, _ast.AnnAssign)) and node.value is not None:
+            mutator = _narapy_ty_mutator_of(node.value)
+            if mutator and mutator[1] in _NARAPY_TY_MUTATORS.get(ctx.types.get(mutator[0]), ()):
+                ctx.add(node.value, 'assign_none', name=mutator[0], method=mutator[1])
+        elif isinstance(node, _ast.ImportFrom) and any(a.name == '*' for a in node.names):
+            ctx.add(node, 'star_import', module=node.module or '.')
+        elif isinstance(node, _ast.ExceptHandler) and node.type is None:
+            ctx.add(node, 'bare_except')
+        elif isinstance(node, _ast.Compare):
+            _narapy_rl_check_compare(ctx, node)
+
+
+def _narapy_rl_check_compare(ctx, node):
+    operands = [node.left, *node.comparators]
+    for i, op in enumerate(node.ops):
+        if not isinstance(op, (_ast.Eq, _ast.NotEq)):
+            continue
+        left, right = operands[i], operands[i + 1]
+        for literal, other in ((right, left), (left, right)):
+            if isinstance(literal, _ast.Constant) and (literal.value is None or isinstance(literal.value, bool)):
+                negated = isinstance(op, _ast.NotEq)
+                text = _ast.unparse(other)[:40]
+                if literal.value is None:
+                    better = f'{text} is not None' if negated else f'{text} is None'
+                else:
+                    better = text if literal.value != negated else f'not {text}'
+                ctx.add(node, 'compare_literal', value=repr(literal.value),
+                        op='!=' if negated else '==', suggestion=better)
+                break
+
+
+def _narapy_rl_check_lines(ctx):
+    # 1 行に複数の文（提案）
+    seen = set()
+    for node in _ast.walk(ctx.tree):
+        blocks = [getattr(node, field, None) for field in ('body', 'orelse', 'finalbody')]
+        for block in blocks:
+            if not isinstance(block, list) or not block or not isinstance(block[0], _ast.stmt):
+                continue
+            previous = node if isinstance(node, _ast.stmt) else None
+            for statement in block:
+                same_line = previous is not None and (
+                    statement.lineno == (previous.lineno if previous is node else previous.end_lineno))
+                if same_line and statement.lineno not in seen:
+                    seen.add(statement.lineno)
+                    ctx.add(statement, 'multi_statement', severity='warning')
+                previous = statement
+
+
+def _narapy_rl_check_filename(ctx, path):
+    name = path.rsplit('/', 1)[-1].removesuffix('.py')
+    # test.py は演習で使うので除く
+    if name in _sys.stdlib_module_names and name != 'test':
+        line = ctx.lines[0] if ctx.lines else ''
+        ctx.found.append({
+            'kind': 'rule', 'severity': 'error', 'line': 1, 'col': 1, 'endLine': 1,
+            'endCol': max(_narapy_dg_utf16_col(line, len(line)), 2),
+            'code': 'stdlib_filename', 'params': {'name': name},
+        })
+
+
+def _narapy_rl_check(tree, lines, path):
+    ctx = _NarapyRlContext(tree, lines)
+    checks = (
+        _narapy_rl_check_reassign, _narapy_rl_check_const_mutation, _narapy_rl_check_private,
+        _narapy_rl_check_hints, _narapy_rl_check_statements, _narapy_rl_check_lines,
+        _narapy_nm_check_case, _narapy_nm_check_shadow, _narapy_nm_check_dunder, _narapy_nm_check_bool,
+        lambda c: _narapy_rl_check_filename(c, path),
+    )
+    for check in checks:
+        # 1 つの検査が失敗しても、ほかの検査と文法の診断は残す
+        try:
+            check(ctx)
+        except Exception:
+            pass
+    return ctx.found
+
+
+def _narapy_rl_runtime(tree, lines):
+    try:
+        found = _narapy_ce_find(tree)
+    except Exception:
+        return []
+    if found is None:
+        return []
+    node, code, error_type, params = found
+    line_no, start, end = _narapy_dg_node_span(node, lines)
+    return [{
+        'kind': 'runtime_error', 'severity': 'error', 'line': line_no, 'col': start,
+        'endLine': line_no, 'endCol': end, 'code': code, 'errorType': error_type, 'params': params,
+    }]
+
+
+def _narapy_check_source(source, rules_on, path):
+    result = _json.loads(_narapy_diagnose(source))
+    if result['status'] != 'ok' or any(d['kind'] == 'syntax' for d in result['diagnostics']):
+        return _json.dumps(result)
+    try:
+        normalized = source.replace('\r\n', '\n').replace('\r', '\n')
+        tree = _ast.parse(normalized)
+        lines = normalized.split('\n')
+    except Exception:
+        return _json.dumps(result)
+    found = result['diagnostics'] + _narapy_rl_runtime(tree, lines)
+    if rules_on:
+        try:
+            found += _narapy_rl_check(tree, lines, path)
+        except Exception:
+            pass
+    # 件数の上限で切るときに、実行を止める問題が警告に押し出されないようにする
+    found.sort(key=lambda d: (d['severity'] != 'error', d['line'], d['col']))
+    found = found[:_NARAPY_DG_MAX_DIAGNOSTICS]
+    found.sort(key=lambda d: (d['line'], d['col']))
+    return _narapy_dg_ok(found)

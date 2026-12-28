@@ -7,7 +7,8 @@ let py: PyodideInterface
 
 // 本番の補完 Worker は、これらの Python を 1 つの Pyodide のグローバルへ順に読み込む。
 // 同じ名前の関数を定義すると後から読んだ方が先の動作を壊すので、本番と同じ順で読み込んで検証する
-const PYTHON_SOURCES = ['./missingCall.py', '../names/nameMarks.py', './diagnose.py']
+const PYTHON_SOURCES = ['./missingCall.py', '../names/nameMarks.py', './diagnose.py',
+  '../rules/infer.py', '../rules/certain.py', '../rules/naming.py', '../rules/rules.py']
 
 beforeAll(async () => {
   py = await loadPyodide()

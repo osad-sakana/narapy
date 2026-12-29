@@ -1,7 +1,8 @@
 import ast as _ast, json as _json, sys as _sys
 
 # Narapy 規則（Python では動くが、みんなが守っている書き方の約束）の検査と、
-# 入力中の診断（diagnose.py）への合流。infer.py / naming.py / certain.py / constants.py / hints.py を使う。
+# 入力中の診断（diagnose.py）への合流。infer.py / naming.py / certain.py / constants.py / hints.py /
+# structure.py / suggest.py を使う。
 # 日本語の文言は TS 側で付ける。ここは規則の種類・名前・位置だけを返す。
 # 違反があると実行できないので、確定できないときは指摘しない。
 
@@ -306,6 +307,7 @@ def _narapy_rl_check(tree, lines, path, files):
         _narapy_rl_check_hints, _narapy_rl_check_statements, _narapy_rl_check_lines,
         _narapy_nm_check_case, _narapy_nm_check_shadow, _narapy_nm_check_dunder, _narapy_nm_check_bool,
         lambda c: _narapy_rl_check_filename(c, path),
+        *_NARAPY_ST_CHECKS, *_NARAPY_SG_CHECKS,
     )
     failed = []
     for check in checks:

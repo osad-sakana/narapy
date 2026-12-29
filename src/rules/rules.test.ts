@@ -7,7 +7,8 @@ let py: PyodideInterface
 // 本番の補完 Worker と同じ順で、同じグローバルへ読み込む
 const PYTHON_SOURCES = [
   '../lint/missingCall.py', '../names/nameMarks.py', '../lint/misplacedDef.py', '../lint/diagnose.py',
-  './infer.py', './certain.py', './naming.py', './constants.py', './hints.py', './rules.py',
+  './infer.py', './certain.py', './naming.py', './constants.py', './hints.py', './structure.py', './suggest.py',
+  './rules.py',
 ]
 
 beforeAll(async () => {
@@ -102,7 +103,7 @@ describe('Narapy 規則: 出さない', () => {
     ['None のデフォルト', 'def f(a: list = None):\n    pass'],
     ['自作クラスの add の戻り値', 'def f(bag):\n    result = bag.add(1)\n    return result'],
     ['日本語の名前と定数', '得点 = 1\nMAX_SIZE = 2\nX = 3'],
-    ['import した名前', 'from tkinter import Tk\nfrom collections import namedtuple\nPoint = namedtuple("Point", "x")'],
+    ['import した名前', 'from tkinter import Tk\nfrom collections import namedtuple\nPoint = namedtuple("Point", "x")\nroot = Tk()'],
     ['継承したメソッド', 'import unittest\nclass T(unittest.TestCase):\n    def setUp(self):\n        pass'],
     ['クラスの属性は組み込みを隠さない', 'class A:\n    id = 1'],
     ['bool か分からない値', 'def f(a, b):\n    result = a == b\n    return result'],
@@ -287,7 +288,7 @@ describe('レビューで見つかった規則の誤検出', () => {
     'class H(Base):\n    def log_message(self, format, *args):\n        pass',
     'class A:\n    def __exit__(self, type, value, traceback):\n        pass',
     'def f(a):\n    if a:\n        SIZE = 1\n        return SIZE\n    SIZE = 2\n    return SIZE',
-    'def f(a):\n    if a == 1:\n        MODE = 1\n    if a != 1:\n        MODE = 2',
+    'def f(a):\n    if a == 1:\n        MODE = 1\n    if a != 1:\n        MODE = 2\n    print(MODE)',
     'class P:\n    def __init__(self):\n        self._hp = 1\nclass Q(P):\n    def f(self, other):\n        return other._hp',
     'credits = 3\nlicense = 3',
     'def f(e):\n    name = None\n    match e:\n        case {"name": name}:\n            pass\n    label: str = name\n    return label',

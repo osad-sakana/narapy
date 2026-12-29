@@ -100,6 +100,91 @@ const RULES: Record<string, (p: Params) => Described> = {
     reason: '名前を読むだけで「はい・いいえ」の値だと分かります。',
     hint: boolNameHint(p),
   }),
+  confusing_name: p => ({
+    description: `「${p.name}」という 1 文字の名前は、使わないようにするべきです。`,
+    reason: '小文字の「l」は、数字の「1」と見間違えます。',
+    hint: '「length」や「line」のように、意味の分かる名前にしてください。',
+  }),
+  global_statement: p => ({
+    description: `関数の中で「global ${p.name}」は、使わないようにするべきです。`,
+    reason: 'どこで値が変わるのかが追いにくくなります。',
+    hint: '値は引数で受け取り、変えた値は return で返してください。',
+  }),
+  deep_nesting: p => ({
+    description: 'if や for の入れ子は、3 段までにするべきです。',
+    reason: `ここは ${p.depth} 段目です。深くなるほど、どの条件の中なのか分からなくなります。`,
+    hint: '中の処理を関数に分けるか、先に continue や return で抜けてください。',
+  }),
+  loop_mutation: p => ({
+    description: `for で回している「${p.name}」は、中で要素を消さないようにするべきです。`,
+    reason: '要素の位置がずれて、飛ばされる要素が出ます。',
+    hint: `コピーの「${p.name}[:]」を回すか、残す要素を新しい list に入れてください。`,
+  }),
+  loop_append: p => ({
+    description: `for で回している「${p.name}」には、中で要素を足さないほうがいいです。`,
+    reason: '足した要素も回るので、ループが終わらなくなることがあります。',
+    hint: `足した要素も処理するなら「while index < len(${p.name}):」で「${p.name}[index]」を順に取り出し（index は 0 から 1 ずつ増やす）、そうでなければ新しい list に足してください。`,
+  }),
+  missing_return: p => ({
+    description: `関数「${p.name}」は、どの場合も return で値を返すようにするべきです。`,
+    reason: 'return しない場合があると、そのときは None が返ります。',
+    hint: '条件に当てはまらないときの return を、最後に書いてください。',
+  }),
+  duplicate_function: p => ({
+    description: `「${p.name}」という名前の関数は、2 回定義しないようにするべきです。`,
+    reason: `${p.line} 行目の「${p.name}」が、後のもので上書きされて使えなくなります。`,
+    hint: 'どちらかを消すか、別の名前に変えてください。',
+  }),
+  range_len: p => ({
+    description: `添字を取り出すためだけの「range(len(${p.name}))」は、使わないようにするべきです。`,
+    reason: 'list や文字列は、for で要素をそのまま取り出せます。',
+    hint: `「for item in ${p.name}:」と書いて、「${p.name}[${p.index}]」の代わりに「item」を使ってください。`,
+  }),
+  return_bool: p => ({
+    description: 'True / False を返すだけの「if」は、書かないようにするべきです。',
+    reason: '条件の式は、それ自体が True か False になります。',
+    hint: returnBoolHint(p),
+  }),
+  attribute_outside_init: p => ({
+    description: `属性「${p.name}」は、「__init__」で作るべきです。`,
+    reason: `「${p.method}()」を呼ぶ前に使うと、属性が無くてエラーになります。`,
+    hint: `「__init__」の中で、「self.${p.name} = 最初の値」と書いてください。`,
+  }),
+  unused_import: p => ({
+    description: `使っていない「${p.name}」は、import しないほうがいいです。`,
+    reason: '使わない import があると、何に必要なのか読む人が迷います。',
+    hint: 'この import を消してください。',
+  }),
+  unused_variable: p => ({
+    description: `使っていない変数「${p.name}」は、消したほうがいいです。`,
+    reason: '入れた値をどこでも使っていません。名前の書き間違いかもしれません。',
+    hint: unusedVariableHint(p),
+  }),
+  string_concat: () => ({
+    description: '文字列に値を入れるときは、f-string を使ったほうがいいです。',
+    reason: '「+」と「str()」をつなぐより、できあがる文が読み取りやすくなります。',
+    hint: '「f"点数は{score}点"」のように書いてください。',
+  }),
+  isinstance_check: p => ({
+    description: '型を調べるときは、「isinstance()」を使ったほうがいいです。',
+    reason: '「isinstance()」は、その型を受け継いだ型の値も同じ仲間として扱います。',
+    hint: p.suggestion ? `「${p.suggestion}」と書いてください。` : '「isinstance(値, 型)」と書いてください。',
+  }),
+  too_many_arguments: p => ({
+    description: `関数「${p.name}」の引数は、4 個までにしたほうがいいです。`,
+    reason: `今は ${p.count} 個あります。多いと、呼ぶときに順番を間違えます。`,
+    hint: '関係のある値を list やクラスにまとめるか、関数を分けてください。',
+  }),
+  repeated_code: p => ({
+    description: '同じ処理の繰り返しは、「for」を使ったほうがいいです。',
+    reason: `同じ書き方が ${p.count} 回続いています。直すときに、全部を直すことになります。`,
+    hint: `「for _ in range(${p.count}):」の中に、1 回分だけ書いてください。`,
+  }),
+  vague_name: p => ({
+    description: `「${p.name}」は、中身が分かる名前にしたほうがいいです。`,
+    reason: `「${p.name}」では、何が入っているのか読み取れません。`,
+    hint: '「total」や「scores」のように、入れる値を表す名前にしてください。',
+  }),
   negative_bool: p => ({
     description: `「${p.name}」は、否定の形でない名前にしたほうがいいです。`,
     reason: '「not」を付けて使うと二重の否定になり、読み違えます。',
@@ -116,6 +201,18 @@ function typeHintDescription(p: Params): string {
   if (p.where === 'return') return `「${p.name}」は、型ヒントのとおり ${p.expected} を返すようにするべきです。`
   if (p.where === 'element') return `「${p.name}」の要素には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
   return `「${p.name}」には、型ヒントのとおり ${p.expected} の値を入れるようにするべきです。`
+}
+
+function unusedVariableHint(p: Params): string {
+  if (!p.call) return 'いらなければ、この代入を消してください。'
+  // 型ヒントは一緒に消し、a = b = f() は使っていない名前の分だけを消す
+  const target = p.annotated ? '「=」とその左側' : `「${p.name} =」`
+  return `右側の処理が必要なら、${target}だけを消してください。`
+}
+
+function returnBoolHint(p: Params): string {
+  if (p.suggestion) return `「return ${p.suggestion}」と書いてください。`
+  return p.negated ? '条件の式の全体を ( ) で囲み、前に not を付けて return してください。' : '条件の式を、そのまま return してください。'
 }
 
 function starImportHint(p: Params): string {

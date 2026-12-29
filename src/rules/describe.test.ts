@@ -1,3 +1,4 @@
+import { describeRule } from './describeRule'
 import { describe, expect, it } from 'vitest'
 import { buildDiagnosticMessage, toProblemItems } from '../lint/diagnoseMarkers'
 import { parseDiagnoseResult, type Diagnostic } from '../lint/diagnoseResult'
@@ -65,5 +66,19 @@ describe('実行を止める理由', () => {
   it('違反だけなら規則の理由、提案だけなら止めない', () => {
     expect(runBlockedReason(items('error'))).toContain('Narapy 規則')
     expect(runBlockedReason(items('warning'))).toBeNull()
+  })
+})
+
+describe('直し方の文は、従っても意味が変わらない', () => {
+  const hint = (code: string, params: Record<string, string>): string =>
+    describeRule({ code, params } as unknown as Parameters<typeof describeRule>[0]).hint!
+
+  it('要素を足すループには、list を壊さない直し方を出す', () => {
+    expect(hint('loop_append', { name: 'a', method: 'append' })).toContain('while index < len(a):')
+    expect(hint('loop_mutation', { name: 'a', method: 'remove' })).toContain('a[:]')
+  })
+
+  it('案が無い not の形は、式の全体をかっこで囲ませる', () => {
+    expect(hint('return_bool', { suggestion: '', negated: 'yes' })).toContain('( ) で囲み')
   })
 })

@@ -154,4 +154,5 @@ export const CERTAIN_SAMPLES: readonly (readonly [code: string, errorType: strin
   ['unbound', 'UnboundLocalError', { name: 'count' }],
   ['not_iterable', 'TypeError', { type: 'int' }],
   ['range_type', 'TypeError', { type: 'str' }],
+  ['unpack', 'ValueError', { expected: '2', actual: '1', atLeast: 'no' }],
 ]

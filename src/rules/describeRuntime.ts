@@ -65,6 +65,11 @@ const ERRORS: Record<string, (p: Params) => Described> = {
     reason: `range() に渡せるのは整数だけです。${inputNote(p.type)}`,
     hint: rangeHint(p.type),
   }),
+  unpack: p => ({
+    description: `左の名前は ${p.expected} 個${p.atLeast === 'yes' ? '以上' : ''}必要ですが、右の値は ${p.actual} 個です。`,
+    reason: '「a, b = ...」は、左の名前と右の値の個数をそろえる必要があります。',
+    hint: '左の名前の数か、右の値の数を合わせてください。',
+  }),
   unbound: p => ({
     description: `「${p.name}」は、この関数の中で代入する前に使われています。`,
     reason: '関数の中で代入する名前は、その関数だけの新しい変数になります。',
